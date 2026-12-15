@@ -52,13 +52,14 @@ klog read `psshd: firmware 0x13600007 (13.60)` and no warning line (`docs/record
 
 ## Install, first login and autostart
 
-**What has run on a console (2026-12-15, PS5 13.60, `docs/records/installer-257.md` "257.14"):**
-steps 1-4 and the end of the notification after the first login, with a test build of the bundle
-(`FEATURES=psshd/test-prefix`: prefix `/data/pseudobsd-test`, port 2222), sent through the
-maintainer's loader tooling. **Not yet run on a console:** this exact procedure with the default
-build (prefix `/data/pseudobsd`, port 22), the package install of step 5 (a test build skips it and
-only checks that it can start the package tool), and steps 6-7. Where a detail is not checked on the
-console, the step says so.
+**What has run on a console (2026-12-15, PS5 13.60):** steps 1-5 with the default build of this
+public tree (prefix `/data/pseudobsd`, port 22) into an empty `/data/pseudobsd`: unpack, psshd on
+port 22, first login with the generated password, and the package install of step 5; a second send
+then found step 7's lock (`docs/records/rc-run-step6.md`). Earlier, steps 1-4 and the end of the
+notification after the first login ran with a test build (`docs/records/installer-257.md` "257.14").
+**Not yet run on a console:** step 6 (your loader's job) and step 7's upgrade itself. In the
+default-build run the password was read from the console's file system, not off the screen, and the
+notification was not seen on screen. Where a detail is not checked on the console, the step says so.
 
 No ELFs are published (see License posture), so you build the bundled `init` ELF yourself:
 `make fetch-bundle bundle`, with the same SDK settings as `make` and `zstd` on your PATH.
@@ -98,9 +99,8 @@ supervises `/data/pseudobsd/bin/psshd`, which does not exist on a fresh console
 5. **nano and vi arrive a little later.** Alongside psshd, init installs the package tool, nano and
    vi from the bundle on a background thread: once per bundle (a marker records success; a new bundle
    installs them again), retried by the next init start if it failed, and given up on after 300 s without delaying psshd or your login. A first login
-   can find them missing for a while. The install itself is not checked on the console; a test build
-   skips it and only starts the bundled package tool read-only, which worked on PS5 13.60
-   (`docs/install.md` step 6;
+   can find them missing for a while. On PS5 13.60 the install finished in under 30 seconds after the
+   send (`docs/records/rc-run-step6.md`; `docs/install.md` step 6;
    `docs/records/installer-257.md` 257.10, 257.18; `init/src/main.rs`, `init/src/unpack.rs`).
 6. **Autostart.** PseudoBSD has no boot hook of its own and `/` is read-only: add the same bundled init
    ELF to your loader's autoload list, or send it again after every boot. That is your loader's job
