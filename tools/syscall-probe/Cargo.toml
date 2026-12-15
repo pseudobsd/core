@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# syscall-probe -- ITEM-091. Tiny Rust std payload that raw-syscalls the
+# four numbers PSDevWiki says are the FreeBSD 11 additions on the PS5
+# kernel (wait6 677, pipe2 687, procctl 689, ppoll 690), plus two control
+# syscalls that are agreed between the SDK header and the wiki (pipe 42,
+# wait4 7), and reports each call's return value and errno.
+#
+# ITEM-091 Decision 1 binds: never invoke 532, 544 or 545 on the console
+# (those reach regmgr_call / evf_set / evf_clear if the wiki is right).
+# This probe tests only the wiki's side (677/687/689/690) plus the agreed
+# controls. The verdict goes in docs/mini-syscore-syscalls.md.
+#
+# Deliberately no tokio, no threads, no SDK libc wait6/procctl/ppoll
+# stubs (which would issue the forbidden FreeBSD-numbered syscalls on the
+# console). Every probed call goes through libc::syscall(number, ...).
+
+[package]
+name = "syscall-probe"
+version = "0.0.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[[bin]]
+name = "syscall-probe"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2.191"
+
+# A Rust std binary on the PS5 target needs the std runtime glue plus
+# the ps5 crate for klog and firmware version.
+[target.'cfg(target_vendor = "sie")'.dependencies]
+ps5.workspace = true
+ps5-std-rt.workspace = true

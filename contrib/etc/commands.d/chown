@@ -1,0 +1,8 @@
+command=chown
+implementation=coreutils
+version=0.13.0
+upstream=https://github.com/uutils/coreutils
+license=MIT
+coverage=96.7% GNU suite (684/707), uutils 0.13.0
+gaps=23 of 707 GNU tests fail suite-wide, not split by utility (see record)
+record=coverage-uutils-208.md

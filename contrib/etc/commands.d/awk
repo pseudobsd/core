@@ -1,0 +1,7 @@
+command=awk
+implementation=coreutils
+version=0.1.2
+upstream=https://github.com/hakuxyz/awk
+license=MIT
+coverage=not measured
+gaps=not measured

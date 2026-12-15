@@ -1,0 +1,7 @@
+command=diff
+implementation=coreutils
+version=0.6.0
+upstream=https://github.com/uutils/diffutils
+license=MIT OR Apache-2.0
+coverage=not measured
+gaps=not measured

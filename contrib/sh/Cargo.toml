@@ -1,0 +1,116 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# sh -- brush built as PseudoBSD's sh contrib ELF (ITEM-027 #27.3), with a
+# ProcessLauncher on psshd's spawn library. Design: docs/shell.md
+# "brush as a separate sh ELF: spawn points and prior art (#27.1)".
+#
+# GPL-3.0-or-later while it links psshd's platform code (the vendored GPL-3
+# PS5 runtime), like init/; it relicenses with ITEM-021. The std runtime glue
+# arrives through the psshd crate's platform module, so this manifest names
+# no vendor path.
+
+[package]
+name = "sh"
+version = "0.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[[bin]]
+name = "sh"
+path = "src/main.rs"
+
+[features]
+# ITEM-248 #248.2: every child the fork server forks klogs its thread ids
+# (`forkd: tid248` line) and then `_exit(0)`s with status byte 0 before
+# doing anything else. Off by default; only the 248.3 live build turns it
+# on with `make FEATURES=psshd/test-prefix,sh/fork-tid-ids-only`. The ids
+# line itself prints in every build.
+fork-tid-ids-only = []
+
+# Test-only instrument (ITEM-065 D4): the `pipecount` applet and the applet
+# self-test. Off by default; the live probe (65.2) and acceptance (65.5)
+# builds turn it on with `make FEATURES=sh/forkd-test`.
+forkd-test = ["psshd/forkd-test"]
+
+# ITEM-079 #79.9: passthrough for psshd's `stack-guard` feature (see the
+# root Cargo.toml). Off by default; the 79.9 live probe/acceptance builds
+# turn it on with `make FEATURES=sh/forkd-test,sh/stack-guard`.
+stack-guard = ["psshd/stack-guard"]
+
+# ITEM-079 #79.11: passthrough for psshd's `stack-mmap` feature (see the
+# root Cargo.toml). Off by default; the 79.11 live build turns it on with
+# `make FEATURES=sh/forkd-test,sh/stack-mmap`. Mutually exclusive with
+# stack-guard in effect.
+stack-mmap = ["psshd/stack-mmap"]
+
+# ITEM-079 #79.13: passthrough for psshd's `hook-wp` feature (see the
+# root Cargo.toml). Depends on forkd-test. Off by default; the 79.13
+# live build turns it on with
+# `make FEATURES=sh/forkd-test,sh/stack-mmap,sh/hook-wp`.
+hook-wp = ["forkd-test", "psshd/hook-wp"]
+
+# ITEM-079 #79.19: install a poison-quarantine `#[global_allocator]`
+# in the `sh` binary (`src/poison_quarantine.rs`). On every dealloc,
+# fills the block with 0xDD and parks it on a FIFO ring; a stale
+# dangling reader then dereffs non-canonical `0xDDDD...` and faults at
+# its OWN instruction instead of at `panic_with_hook`'s hook-vtable
+# re-entry point. Probe-only, OFF by default; the 79.19 live build
+# turns it on with `make FEATURES=sh/forkd-test,sh/poison-quarantine`.
+poison-quarantine = []
+
+# ITEM-079 #79.20: install an alloc-trace `#[global_allocator]` in the
+# `sh` binary (`src/alloc_trace.rs`). On every alloc/dealloc/realloc,
+# appends a fixed-size entry to a 2 MiB ring buffer in an mmap'd anon
+# region (Syscore dumps anon mappings reliably; 79.8 found most .bss
+# pages are NOT dumped, so .bss is unsuitable for the ring itself).
+# Pass-through to System so block reuse stays immediate: NO poison,
+# NO quarantine, NO delayed reuse -- this trace must NOT perturb the
+# allocator sequence. Probe-only, OFF by default; the 79.20 live build
+# turns it on with `make FEATURES=sh/forkd-test,sh/alloc-trace`. Note
+# the Makefile also adds `-C force-frame-pointers=yes` when this
+# feature is in FEATURES, so the `[rbp+8]` caller-capture walk is
+# reliable. Mutually exclusive with `poison-quarantine` (only one
+# `#[global_allocator]` can be installed).
+alloc-trace = []
+
+# brush from git, pinned: ProcessLauncher (brush-core/src/extensions.rs) is
+# only on brush main. Checked 2026-11-19 (#27.3): crates.io brush-core max
+# stable is still 0.5.0 (2026-05-03, no ProcessLauncher), brush-builtins
+# 0.2.0, and github.com/reubeno/brush main HEAD is still fbd1eb3. Move to a
+# crates.io release once one carries ProcessLauncher. brush-interactive gives
+# the read-commands-from-stdin loop and its `vt` backend: line editing, history
+# and Tab completion on a terminal (ITEM-144), the minimal reader without one.
+# brush-core itself is patched to contrib/brush-core-fbd1eb3 (root and host-tests
+# `[patch."https://github.com/reubeno/brush.git"]`, #213.2): same rev, but its
+# SIGTSTP/SIGCHLD/ctrl_c listeners install no signal handler on FreeBSD/macOS
+# (docs/records/sh-sigint-213.md).
+[dependencies]
+psshd = { path = "../.." }
+# The coreutils applets as a library (ITEM-065 #65.1), so this ELF can run
+# them in-process (from 65.4, the fork server forks them) instead of
+# loader-spawning a separate coreutils.elf per command.
+coreutils = { path = "../coreutils" }
+# ITEM-069 #69.2: the forkd server calls `uucore::set_fork_child_argv`
+# in `applet_child_main` before `coreutils::dispatch`, so the uucore
+# ARGV LazyLock reads the applet's real argv instead of
+# `std::env::args_os()` (which can come back empty in a fork child
+# on a seeded boot; see docs/records/wall-1-66-71.md "Wall-1 empty argv"). The
+# root Cargo.toml's [patch.crates-io] steers this to the vendored
+# uucore 0.13.0 at contrib/uucore-0.13.0; the version pin is the
+# same 0.13.0 as `contrib/coreutils/Cargo.toml` so cargo resolves
+# both to the vendored copy.
+uucore = { version = "0.13.0", default-features = false, features = ["signals"] }
+brush-core = { git = "https://github.com/reubeno/brush.git", rev = "fbd1eb36158384bbd5ad542445a5324bebefce78" }
+brush-builtins = { git = "https://github.com/reubeno/brush.git", rev = "fbd1eb36158384bbd5ad542445a5324bebefce78" }
+brush-interactive = { git = "https://github.com/reubeno/brush.git", rev = "fbd1eb36158384bbd5ad542445a5324bebefce78", default-features = false, features = ["vt"] }
+# 1.54.1 = crates.io latest stable (cargo search 2026-11-19), as in Cargo.lock.
+# Feature `rt` (not `rt-multi-thread`): #64.7 moved `sh` to a current-thread
+# runtime, so both the standalone path and the fork-server child build one
+# brush configuration; `net` + `time` + `sync` + `io-util` + `macros` feed
+# `Builder::enable_all()` and brush's async needs (same set as the
+# fork-probe's `sh` applet). `signal`: the spawner's SIGWINCH forward
+# (ITEM-151), named here instead of relying on brush-core's unification.
+tokio = { version = "1.54.1", features = ["rt", "net", "time", "macros", "sync", "io-util", "signal"] }
+# 0.2.191 = current stable (1.0.0-alpha.* is a prerelease); same as the root.
+libc = "0.2.191"

@@ -1,0 +1,7 @@
+command=pidof
+implementation=sysutils
+version=0.0.0
+upstream=in-repo
+license=GPL-3.0-or-later
+coverage=not measured
+gaps=not measured

@@ -1,0 +1,13 @@
+These files are copied byte-for-byte from zsshd (the upstream zsshd repo), commit
+12e178c76165778b5b467a23844fb00511f87720:
+
+  src/app/{ifconfig,nc,ping,sntp}.c
+  include/{ifconfig,nc,ping,sntp}.h
+  test/host/{ifconfig,nc,ping,sntp}_test.c and {ifconfig,nc,ping,sntp}.sh
+
+They are not edited here, with one exception: test/host/ping_test.c lines 77-78 use the
+documentation address 192.0.2.1 (RFC 5737) in place of upstream's LAN address (#259.5, so the
+public export carries no home-network address); re-apply that after a re-copy. Otherwise
+update by re-copying from zsshd. zsshd is MIT (LICENSE.zftpd, the
+upstream zftpd fork's notice, which zsshd ships as its license). The tests run with
+`sh test/host/<name>.sh` from any directory (they find src/ and include/ relative to this one).

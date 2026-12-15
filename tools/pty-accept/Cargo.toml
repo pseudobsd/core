@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# pty-accept -- emulated-PTY acceptance program (ITEM-133 #133.1).
+#
+# Runs the cases docs/terminal.md "Emulated PTY (#107)" design call (i)
+# fixed: isatty, a raw keypress echo, a size read, a resize event, and an
+# openpty round trip. 133.2's probe script starts this ELF directly as
+# the ssh command (so psshd is its parent and hands it the control
+# descriptor); 133.3 drives it live. This crate itself only depends on
+# the psshd crate's public shim interface (psshd::platform::pty) and on
+# crossterm, never on the vendored PS5 runtime crates directly -- the
+# platform boundary rule (CLAUDE.md) keeps those imports inside
+# src/platform/.
+#
+# License MIT OR Apache-2.0 (the #125 relicense cut-out, CLAUDE.md
+# "Relicense cut-outs": new code written already under the target
+# license, cheap and in this row's own new files) -- same choice
+# tools/spawn-accept and tools/fork-probe already made, unlike init/ and
+# contrib/sh (GPL-3.0-or-later, carried from before the cut-out
+# convention). The resulting ELF is still a GPL-3 work while it links
+# psshd's own GPL-3 platform code (CLAUDE.md "Current license phase");
+# this field only states this crate's own source license.
+
+[package]
+name = "pty-accept"
+version = "0.0.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[[bin]]
+name = "pty-accept"
+path = "src/main.rs"
+
+[dependencies]
+# psshd provides the shim's public API (psshd::platform::pty::openpty)
+# for the openpty-round-trip case; no direct platform-SDK dependency
+# here -- the platform boundary rule in CLAUDE.md keeps those imports
+# inside src/platform/.
+psshd = { path = "../.." }
+
+# Latest stable per crates.io max_stable_version, checked 2026-12-04 (the
+# row's own instruction: look up at row time, no source patches). Default
+# features (bracketed-paste, events, windows, derive-more) are enough for
+# every case here: `events` pulls in the unix event backend (mio +
+# signal-hook-mio) this program's resize case needs; `libc` stays off, so
+# isatty/tcgetattr/tcsetattr/ioctl(TIOCGWINSZ) go through crossterm's
+# default rustix backend, which (docs/records/emulated-pty-107.md's call
+# table; rustix's own `backend::libc` module doc, "On most platforms,
+# this uses the libc crate to make system calls") still resolves to the
+# real libc-ABI symbol names at static link time -- the same link-time
+# override point psshd's shim (src/platform/pty/) already replaces for
+# the `libc`-feature path.
+crossterm = "0.29.0"

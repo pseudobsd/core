@@ -1,0 +1,6 @@
+# Build output of `make`: cargo's target dir, the ELFs, and the ps5-rust checkout `make` fetches
+/target/
+/build/
+/vendor/
+*.elf
+.DS_Store

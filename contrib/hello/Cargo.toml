@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# hello -- tiny Rust std program for the PS5 target (ITEM-037 #37.3).
+# Stands in for $SHELL when exercising exec requests. It does not
+# depend on the psshd crate.
+
+[package]
+name = "hello"
+version = "0.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[[bin]]
+name = "hello"
+path = "src/main.rs"
+
+# A Rust std binary on the PS5 target needs the std runtime glue
+# (FreeBSD 11-vs-12 gaps) linked in, exactly as the psshd crate does in
+# src/platform/mod.rs. The glue is declared once in the root
+# [workspace.dependencies] so this manifest names no vendor path.
+[target.'cfg(target_vendor = "sie")'.dependencies]
+ps5-std-rt.workspace = true

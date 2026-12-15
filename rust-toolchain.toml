@@ -1,0 +1,10 @@
+[toolchain]
+# Matches ps5-rust/rust-toolchain.toml (commit 19a6ac0 at 2026-11-18).
+# Pinned by date (#44) so every build host gets the same compiler and
+# the same ELF bytes; bump the date deliberately, never by `rustup update`.
+# Nightly is required for -Zbuild-std and the PS5 json target spec;
+# rust-src is required for build-std. Carried verbatim from zsshd's
+# tools/rust-rfork-probe/rust-toolchain.toml so
+# sub-item 3 can share one toolchain with the proven probe.
+channel = "nightly-2026-11-19"
+components = ["clippy", "rust-src"]

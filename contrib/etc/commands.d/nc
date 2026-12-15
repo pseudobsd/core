@@ -1,0 +1,7 @@
+command=nc
+implementation=net
+version=0.0.0
+upstream=in-repo
+license=MIT
+coverage=not measured
+gaps=not measured

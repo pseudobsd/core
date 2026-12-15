@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# heap-probe -- tiny Rust std payload that reports the libc heap
+# ceiling observed from inside the spawned child (ITEM-057 DoD).
+#
+# It tries a pre-set ladder of std::alloc::alloc() calls and prints
+# each one's success or failure to stdout. The final allocation is
+# deliberately huge (1 << 31) to force the SDK libc to print its
+# [SceLibcInternalHeap] diagnostic, which includes the line
+# "Maximum System Size: 0xNNNNNN (NN)" -- the actual observable
+# ceiling this child's libc was initialised with.
+
+[package]
+name = "heap-probe"
+version = "0.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[[bin]]
+name = "heap-probe"
+path = "src/main.rs"
+
+# A Rust std binary on the PS5 target needs the std runtime glue
+# (FreeBSD 11-vs-12 gaps). Workspace dependency declared once at
+# the workspace root, same as contrib/hello.
+[target.'cfg(target_vendor = "sie")'.dependencies]
+ps5-std-rt.workspace = true

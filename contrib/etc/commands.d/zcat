@@ -1,0 +1,7 @@
+command=zcat
+implementation=coreutils
+version=0.0.0
+upstream=in-repo
+license=MIT OR Apache-2.0
+coverage=not measured
+gaps=not measured

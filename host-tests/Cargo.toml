@@ -1,0 +1,96 @@
+# psshd host-side unit tests (ITEM-007).
+#
+# psshd itself builds only for the PS5 target (.cargo/config.toml), so its
+# own `#[cfg(test)]` modules cannot run on a dev machine. This crate
+# `#[path]`-includes psshd's portable modules and runs their tests on the
+# host. It is a standalone workspace (its own [workspace] table and
+# Cargo.lock): it does not depend on vendor/ or on the PS5 SDK.
+#
+# Run with tools/host-test.sh (forces the host target and stable std).
+# Dependency versions and features mirror the root Cargo.toml; keep them
+# in step when the root bumps them.
+
+[package]
+name = "psshd-host-tests"
+version = "0.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[workspace]
+
+[features]
+# Declared only because src/layout.rs (included by #[path]) has
+# #[cfg(feature = "test-prefix")] (ITEM-148 #148.3); host tests run the default prefix.
+test-prefix = []
+# Declared only because src/config.rs and src/exec.rs (included by #[path]) have
+# #[cfg(feature = "maint")] (ITEM-161); host tests run the default build and test the
+# maintenance defaults through config::parse_with / exec::resolve_shell_with.
+maint = []
+# ITEM-215: the console's crash-as-exit-0 wait status and Sony-style immediate
+# block reuse, off the console (src/platform/emul.rs; docs/records/ps5-emul-215.md).
+# Host and FreeBSD VM only. tools/host-test.sh runs the `emul` tests with it;
+# test_freebsd builds and runs forkd-freebsd with it.
+ps5-emul = []
+
+[dependencies]
+russh = { version = "0.65.2", default-features = false, features = ["ring", "flate2", "rsa"] }
+rand = { version = "0.10.4", default-features = false, features = ["thread_rng"] }
+
+# SFTP backend (ITEM-025 #25.2, src/sftp.rs); same version as the root
+# Cargo.toml (3.0.1 = current stable per crates.io).
+russh-sftp = "3.0.1"
+
+# The SFTP channel bridge (ITEM-025 #25.4, src/sftp.rs serve_channel) uses
+# tokio in non-test code (duplex, join, oneshot); the root Cargo.toml has it
+# as a normal dependency too. 1.54.1 = current stable per cargo search
+# 2026-11-19, and the version already in Cargo.lock via russh. Its
+# features also cover the loopback e2e tests (ITEM-022, ITEM-025). `io-std`
+# is for src/bin/sftp-stdio.rs (#171). `signal`: the included
+# contrib/sh spawner's SIGWINCH forward (ITEM-151).
+tokio = { version = "1.54.1", features = ["rt", "macros", "net", "time", "io-util", "io-std", "sync", "signal"] }
+
+# Syscall wrappers (ITEM-004 #4.1: budget.rs, rdup.rs); same version as the
+# root Cargo.toml (0.2.191 = current stable per crates.io).
+libc = "0.2.191"
+
+# ITEM-069 #69.2: the vendored uucore 0.13.0 with the extra public
+# function `uucore::set_fork_child_argv`. This dep is here only so the
+# host tests under src/uucore_fork_argv.rs can exercise that override
+# on the host (where psshd itself does not build). Enabling only
+# `signals` (uucore's own default feature, matched here explicitly)
+# keeps the compile footprint minimal while letting the error module
+# reach `nix::Error`, which the unix cfg of `src/lib/mods/error.rs`
+# references unconditionally. `safe-traversal` is for
+# tests/uucore_read_dir_no_rewind.rs (ITEM-170: `DirFd::read_dir` never calls
+# rewinddir).
+uucore ={ path = "../contrib/uucore-0.13.0", default-features = false, features = ["signals", "safe-traversal"] }
+
+# ITEM-082 82.5 (brush-included gate): same brush rev as contrib/sh's
+# Cargo.toml so host-tests' SpawnLauncher includes the SAME compiled
+# brush as the PS5 build. The `forkd-freebsd` bin drives this brush
+# shell inside a forked tokio-current-thread child, routing externals
+# through `SpawnLauncher` (same ProcessLauncher trait impl as on PS5).
+brush-core = { git = "https://github.com/reubeno/brush.git", rev = "fbd1eb36158384bbd5ad542445a5324bebefce78" }
+brush-builtins = { git = "https://github.com/reubeno/brush.git", rev = "fbd1eb36158384bbd5ad542445a5324bebefce78" }
+
+# Patch to the SAME path-dep this crate uses, so any registry crate
+# here that requires uucore 0.13 links this one copy (one `FORK_ARGV`)
+# instead of the unpatched registry crate. None does today (#165.1
+# dropped the vendored uu_ls that needed it; brush-builtins requires
+# uucore ^0.12 and gets the registry 0.12.0, as in the PS5 build).
+[patch.crates-io]
+uucore = { path = "../contrib/uucore-0.13.0" }
+
+[dev-dependencies]
+# sha256 of transferred files in the SFTP backend tests (src/sftp.rs); 0.11.1
+# = current stable per cargo info 2026-11-19, already in Cargo.lock via russh.
+sha2 = { version = "0.11.1", default-features = false }
+
+# #213.2: brush-core with handler-free signal listeners on FreeBSD/macOS
+# (docs/records/sh-sigint-213.md). Removing this section is the revert.
+[patch."https://github.com/reubeno/brush.git"]
+brush-core = { path = "../contrib/brush-core-fbd1eb3" }

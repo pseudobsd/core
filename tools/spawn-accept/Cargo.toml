@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# spawn-accept -- clean-room acceptance driver for ITEM-029 #29.4.
+#
+# Runs the matrix (a)..(f) from docs/spawn-mechanism.md section 11
+# against psshd::platform::procspawn::spawn (the 29.3 clean-room
+# loader). The driver reads stdio from each child through parent-side
+# pipes, prints one `RESULT: <case> <PASS|FAIL> <detail>` line per
+# matrix item, and a final aggregated line.
+#
+# The driver imports NO code from the retired GPL spawn port; the only
+# loader it touches is the clean module at src/platform/procspawn/.
+
+[package]
+name = "spawn-accept"
+version = "0.0.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+build = "build.rs"
+
+[[bin]]
+name = "spawn-accept"
+path = "src/main.rs"
+
+[dependencies]
+# psshd provides platform::procspawn (the clean-room loader) plus
+# platform::klog and platform::open_fd_count. No direct platform-SDK
+# dependency here -- the platform boundary rule in CLAUDE.md keeps
+# those imports inside src/platform/.
+psshd = { path = "../.." }
+libc  = "0.2.191"

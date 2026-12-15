@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# Cargo settings for a package repo's PS5 build (psshd #108.4). package.mk
+# passes this file with `cargo --config`, so a package repo carries no
+# .cargo/config.toml of its own and its plain host build (`cargo build`)
+# stays a normal host build: build-std here would otherwise rebuild std for
+# every host build too.
+#
+# The same settings as psshd's own .cargo/config.toml, minus `[build]
+# target` (package.mk passes `--target <psshd>/vendor/.../x86_64-sie-ps5-std.json`).
+# Change them in both files together.
+
+# Drop the random linker-generated build-id so two builds of one source give
+# the same stripped bytes (zsshd #100.2; CLAUDE.md "Deterministic builds").
+[target.x86_64-sie-ps5-std]
+rustflags = ["-C", "link-arg=-Wl,--build-id=none"]
+
+[unstable]
+build-std = ["std", "panic_abort"]
+json-target-spec = true

@@ -1,0 +1,148 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# coreutils -- uutils multicall binary for the PS5 target (ITEM-027 #27.2).
+# Does not depend on the psshd crate.
+
+[package]
+name = "coreutils"
+version = "0.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+# The applet list and dispatch live in the library crate (ITEM-065 #65.1)
+# so `sh` can link the applets into one ELF and run them in-process.
+[lib]
+name = "coreutils"
+path = "src/lib.rs"
+
+[[bin]]
+name = "coreutils"
+path = "src/main.rs"
+
+# Every uu_* crate pins the same version (0.13.0 = crates.io latest stable,
+# cargo search and the crates.io API 2026-12-08, #165.1).
+[dependencies]
+# psshd #177: after a uu_* version bump or a new uu_* dependency run
+# tools/vendor-uu-locales.sh (each utility's strings are embedded from
+# contrib/uucore-0.13.0/locales/utils; a missing file prints message ids again).
+uucore = "0.13.0"
+uu_ls = "0.13.0"
+uu_cat = "0.13.0"
+uu_cp = "0.13.0"
+uu_mv = "0.13.0"
+uu_rm = "0.13.0"
+uu_mkdir = "0.13.0"
+uu_rmdir = "0.13.0"
+uu_wc = "0.13.0"
+uu_head = "0.13.0"
+uu_tail = "0.13.0"
+uu_echo = "0.13.0"
+uu_pwd = "0.13.0"
+uu_env = "0.13.0"
+uu_sort = "0.13.0"
+uu_uniq = "0.13.0"
+uu_true = "0.13.0"
+uu_false = "0.13.0"
+uu_date = "0.13.0"
+uu_du = "0.13.0"
+uu_md5sum = "0.13.0"
+uu_sha256sum = "0.13.0"
+uu_stat = "0.13.0"
+uu_touch = "0.13.0"
+uu_whoami = "0.13.0"
+uu_more = "0.13.0"
+uu_chmod = "0.13.0"
+uu_cut = "0.13.0"
+uu_sleep = "0.13.0"
+uu_tr = "0.13.0"
+uu_base64 = "0.13.0"
+uu_basename = "0.13.0"
+uu_chgrp = "0.13.0"
+uu_chown = "0.13.0"
+uu_cksum = "0.13.0"
+uu_dd = "0.13.0"
+uu_dirname = "0.13.0"
+uu_expr = "0.13.0"
+uu_ln = "0.13.0"
+uu_mktemp = "0.13.0"
+uu_nohup = "0.13.0"
+uu_od = "0.13.0"
+uu_printenv = "0.13.0"
+uu_readlink = "0.13.0"
+uu_realpath = "0.13.0"
+uu_seq = "0.13.0"
+uu_stty = "0.13.0"
+uu_tee = "0.13.0"
+uu_arch = "0.13.0"
+uu_b2sum = "0.13.0"
+uu_comm = "0.13.0"
+uu_csplit = "0.13.0"
+uu_expand = "0.13.0"
+uu_fmt = "0.13.0"
+uu_fold = "0.13.0"
+uu_install = "0.13.0"
+uu_join = "0.13.0"
+uu_link = "0.13.0"
+uu_mkfifo = "0.13.0"
+uu_nl = "0.13.0"
+uu_nproc = "0.13.0"
+uu_paste = "0.13.0"
+uu_pathchk = "0.13.0"
+uu_pr = "0.13.0"
+uu_split = "0.13.0"
+uu_sync = "0.13.0"
+uu_tac = "0.13.0"
+uu_truncate = "0.13.0"
+uu_tsort = "0.13.0"
+uu_unexpand = "0.13.0"
+uu_unlink = "0.13.0"
+uu_yes = "0.13.0"
+uu_sha1sum = "0.13.0"
+uu_sha512sum = "0.13.0"
+uu_sum = "0.13.0"
+uu_base32 = "0.13.0"
+uu_shuf = "0.13.0"
+uu_numfmt = "0.13.0"
+uu_factor = "0.13.0"
+uu_logname = "0.13.0"
+uu_hostid = "0.13.0"
+uu_printf = "0.13.0"
+uu_test = "0.13.0"
+# 165.3: non-uutils-coreutils crates (own versions, newest stable 2026-12-08).
+# findutils 0.11.0 (find, xargs), sed 0.3.0 (sed), uu_grep 0.2.0 (grep, egrep,
+# fgrep). These pin an older uucore (sed 0.12, uu_grep 0.10), so cargo links
+# an unpatched registry copy next to the vendored 0.13.0 (see
+# docs/records/pseudobsd-applets-165.md "165.3").
+findutils = "0.11.0"
+sed = "0.3.0"
+uu_grep = "0.2.0"
+# 165.4: awk 0.1.2 (MIT; deps regex + chrono, both already in the tree).
+# `less` reuses uu_more.
+awk = "0.1.2"
+# 165.7: cmp, diff from diffutils 0.6.0 (vendored in contrib/diffutils-0.6.0,
+# patched through the root [patch.crates-io]; MIT OR Apache-2.0).
+diffutils = "0.6.0"
+# The hand-written `uname` applet (src/uname.rs) calls libc uname(3) directly.
+# 0.2.191 = crates.io latest stable (cargo info libc, 2026-12-08).
+libc = "0.2.191"
+# 191.1: the `md5` applet hashes with md-5 0.11.0 = crates.io latest stable (cargo info md-5,
+# 2026-12-09; MIT OR Apache-2.0), already in the tree via uucore.
+md-5 = "0.11.0"
+# 188.1/188.2: gzip, gunzip, zcat (flate2 1.1.11) and tar (tar 0.4.46, no default features: no xattr),
+# both MIT OR Apache-2.0, crates.io latest stable (cargo info, 2026-12-09); flate2 is already in the tree.
+flate2 = "1.1.11"
+tar = { version = "0.4.46", default-features = false }
+# 235: zip, unzip (zip 9.9.0 = crates.io latest stable, cargo search 2026-12-13; MIT). Only the
+# stored and deflate methods: the defaults pull in aes, bzip2, zstd, xz and more.
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
+
+# std runtime glue on the PS5 target, declared once in the root
+# [workspace.dependencies] so this manifest names no vendor path.
+[target.'cfg(target_vendor = "sie")'.dependencies]
+ps5-std-rt.workspace = true
+
+# `target_vendor = "sie"` is the PS5 target's vendor; a host rustc does not know it and
+# warns at src/lib.rs. Declare it so the host build (tools/host-test.sh, #184) is quiet.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_vendor, values("sie"))'] }

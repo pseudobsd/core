@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# big-payload-probe -- ITEM-257 #257.1 (desk side of the payload-size probe; the live
+# run is #257.2). A throwaway Rust std payload padded to about 40 MiB with an
+# incompressible embedded blob: on start it writes the blob's length and sha256 to
+# klog and exits 0. It answers one question: does a payload the size of the planned
+# bundled init.elf (ITEM-257 decision 2) load through reactor's payloads plugin to
+# the loader on 9021?
+#
+# The blob is made by `make build/big-payload-probe.elf` (Makefile, "#257.1"), which
+# points BIG_PAYLOAD_BLOB at it for this one cargo build; every other build (the
+# default workspace `make`, clippy) embeds a 64-byte stand-in (build.rs), so the
+# 40 MiB costs nothing outside this target.
+
+[package]
+name = "big-payload-probe"
+version = "0.0.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+build = "build.rs"
+
+[[bin]]
+name = "big-payload-probe"
+path = "src/main.rs"
+
+[dependencies]
+# "0.11" resolves to the 0.11.1 this workspace's Cargo.lock already holds (psshd, russh).
+# Newest stable is 0.11.3 (crates.io API, checked 2026-12-14); requiring it would move
+# the one shared lock entry and change every ELF's dependency bytes, which is out of
+# this throwaway probe's scope.
+sha2 = "0.11"
+
+# A Rust std binary on the PS5 target needs the std runtime glue plus the ps5 crate
+# for klog and the firmware version (same as tools/syscall-probe).
+[target.'cfg(target_vendor = "sie")'.dependencies]
+ps5.workspace = true
+ps5-std-rt.workspace = true

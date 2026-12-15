@@ -1,0 +1,7 @@
+command=sha1sum
+implementation=coreutils
+version=0.13.0
+upstream=https://github.com/uutils/coreutils
+license=MIT
+coverage=not measured
+gaps=not measured

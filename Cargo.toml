@@ -1,0 +1,212 @@
+# psshd -- Rust SSH server for PlayStation payloads.
+#
+# Pre-relicense manifest (#21). ps5-rust crates are path-deps under vendor/
+# (staged by the Makefile at the pinned commit); they are imported only
+# from src/platform/ -- see CLAUDE.md "The ps5-rust boundary", enforced
+# by .gitea/workflows/platform-grep.yml.
+
+[package]
+name = "psshd"
+version = "0.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+name = "psshd"
+path = "src/lib.rs"
+
+[[bin]]
+name = "psshd"
+path = "src/main.rs"
+
+# Workspace scaffolding so the vendored ps5-rust crates (which use
+# `edition.workspace = true` / `version.workspace = true` / a workspace-
+# rooted `ps5-sys.workspace = true` path-dep) resolve against this
+# Cargo.toml. Mirrors zsshd's tools/rust-rfork-probe/Cargo.toml shape.
+[workspace]
+members = ["tools/spawn-accept", "tools/fork-probe", "tools/syscall-probe", "tools/dynlib-probe", "tools/pty-accept", "tools/big-payload-probe", "contrib/hello", "contrib/coreutils", "contrib/heap-probe", "contrib/sh", "contrib/sysutils", "contrib/wget", "init"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+[workspace.dependencies]
+# Path resolves relative to this Cargo.toml (cargo resolves
+# [workspace.dependencies] path = ... against the workspace root).
+ps5 = { path = "vendor/ps5-rust/crates/ps5", default-features = false }
+ps5-sys = { path = "vendor/ps5-rust/crates/ps5-sys" }
+# Std runtime glue, shared with contrib/hello (which must not name the
+# vendor path itself).
+ps5-std-rt = { path = "vendor/ps5-rust/crates/ps5-std-rt" }
+
+[features]
+# Test-only instrument (ITEM-065 D4): routes the `pipecount` applet (defined
+# in contrib/sh under its own `forkd-test` feature) into the fork-safe
+# allowlist. Off by default; the live probe (65.2) and acceptance (65.5)
+# builds turn it on by turning on `contrib/sh`'s `forkd-test`, which turns
+# this one on.
+forkd-test = []
+
+# ITEM-079 #79.9: guard page between CHILD_STACK (src/platform/procspawn/
+# child.rs:51) and the libstd ARGC/ARGV/HOOK globals that sit in the same
+# 4 KiB .bss page after it (per 79.8's llvm-nm). With this feature on, the
+# 2 MiB CHILD_STACK is wrapped in a `#[repr(C)]` struct that trails it with
+# a 16 KiB `guard` field; the parent fills the guard with the 0xCA canary
+# at server startup (`init_guard_canary`). The static stays all-zero in
+# source so it still lands in `.bss`, not `.data`, keeping sh.elf's file
+# size flat (pi review 2026-11-24). A stray write at/above child_stack_top()
+# now lands in the guard; the forkd-test mid-brush probe (#79.9) reads the
+# canary each external-boundary and klogs any disturbance. Off by default.
+stack-guard = []
+
+# ITEM-079 #79.11: real PROT_NONE guard pages around the 2 MiB procspawn
+# CHILD_STACK, mmap'd at parent startup (single-threaded, before the first
+# fork) instead of allocated in .bss. Layout: [PROT_NONE lower guard page]
+# [RW stack][PROT_NONE upper guard page]. A stray write past child_stack_top()
+# now page-faults instead of silently corrupting the .bss globals that packed
+# after CHILD_STACK in the 79.8/79.10 layout; Syscore's prosperodmp captures
+# the faulting RIP (the in-process SIGSEGV handler does not fire on PS5,
+# pi review 2026-11-24). Fallback shape when PROT_NONE mprotect is refused:
+# three separate mmaps leaving unmapped VA holes. Mutually exclusive with
+# stack-guard in effect (stack-guard's .bss region, init_guard_canary and
+# child_stack_guard_ptr are no-op'd under stack-mmap). Off by default.
+stack-mmap = []
+
+# ITEM-079 #79.13: write-protect HOOK's .bss page in the fork child AFTER
+# install_fork_child_panic_hook AND apply_env run. Forces the suspected
+# fixed-address stray writer (which stores {u32 pid+1, u32 0xffffffff} into
+# HOOK+0x10 between mid-brush iter 0 and panic_with_hook; see
+# docs/records/crash-mitigation-79.md "79.12") to fault at its own store instruction, so
+# Syscore's `.prosperodmp` captures the faulting RIP + source registers
+# instead of the downstream `callq *0x28(%r14)` NULL fetch. Also gates
+# off `SH_FMEM_SEQ.fetch_add` (same page, +0x00) to avoid a self-faulting
+# false positive. Depends on forkd-test. Off by default.
+hook-wp = ["forkd-test"]
+
+# ITEM-034 34.4c: `do_spawn`/`finish_spawn`'s per-segment klog writes
+# (`seg_mark`, `CapGuard::drop`'s combined authid_swap_window/
+# authid_restore line, plus the direct "procspawn bp probe" write --
+# 23 writes/spawn, `src/platform/procspawn/loader.rs`; the --diff review
+# caught the last one, not through `seg_mark`, missing from this count's
+# first draft) sit inside the SAME `spawn_to_running` window 34.4b-live's
+# PRIMARY yardstick measures. At the measured ~2.8ms/write klog cost, 23
+# writes is ~64ms of potential instrumentation overhead inside a ~98ms
+# figure -- 34.4b-live could not tell whether that yardstick was really
+# ~1.1x the Decision 1 baseline or well under it. This feature compiles
+# those 23 writes out; `spawn_to_running` itself is an OUTER Instant pair
+# the driver (tools/spawn-accept/src/main.rs) takes around the whole
+# `procspawn::spawn()` call, outside this crate, so it is unaffected --
+# turning this feature on gives an uninstrumented re-check of the SAME
+# number. Off by default (today's instrumented behavior, matrix/doc
+# parity unchanged); turn on with `make FEATURES=psshd/spawn-seg-timing-off`.
+spawn-seg-timing-off = []
+
+# ITEM-148 #148.3: every path psshd, init and sh use moves from /data/pseudobsd to
+# /data/pseudobsd-test (src/layout.rs `pseudobsd_prefix!`), so a test build never
+# touches the operator's tree. Off by default. `make FEATURES=psshd/test-prefix`
+# is enough: init and sh depend on psshd, and cargo builds one psshd for the
+# whole workspace, so they see it too (no passthrough features needed).
+test-prefix = []
+
+# ITEM-161: the maintenance instance (`psshd-maint.elf`, reactor-sent at every boot on
+# port 2200). Its compiled defaults are port 2200, control port 28891, name psshd-maint.elf (what ps shows),
+# state directory and settings file under /data/psshd-maint (src/config.rs
+# MAINT_DEFAULTS); it runs builtins only (src/exec.rs BUILTINS_ONLY) and never creates or
+# reads PseudoBSD's tree. `make FEATURES=psshd/maint`. Excludes `test-prefix`
+# (compile_error! in src/config.rs). Off by default.
+maint = []
+
+# ITEM-215: model two console behaviours off the console -- a fault death read
+# as `exited 0` and Sony libc malloc's immediate reuse of a freed block
+# (src/platform/emul.rs; docs/records/ps5-emul-215.md). Host and FreeBSD VM
+# builds only (host-tests' own `ps5-emul` feature turns it on there): a
+# compile_error! on the PS5 target, where the console already behaves this way.
+ps5-emul = []
+
+[dependencies]
+# libc for the ITEM-004 syscall wrappers (budget_set, rdup) and the
+# `rfork_thread` FFI declaration. 0.2.191 = current stable (crates.io
+# max_stable_version; 1.0.0-alpha.* is a prerelease). Already in the
+# tree via russh/tokio. Portable; host arms (budget.rs, rdup.rs,
+# process.rs, child.rs) use it on non-sie too.
+libc = "0.2.191"
+
+# ps5-rust path deps -- the PS5 target's std runtime glue, libc layer and
+# kernel/ptrace helpers. The crates themselves target `x86_64-sie-ps5-std`;
+# `ps5-std-rt` provides the PS5 target's std runtime hooks (unusable on any
+# other target) and `ps5-sys`'s `build.rs` requires `PS5_PAYLOAD_SDK` set.
+# Every call site sits under `src/platform/*` behind
+# `#[cfg(target_vendor = "sie")]`, so gating the DEPS on the same cfg drops
+# them from the FreeBSD build's dep graph entirely (ITEM-082 82.3). `default-
+# features = false` on `ps5` keeps the crate to core (fmt/klog/payload/
+# fw_version) and off the `alloc` feature that wires malloc as the global
+# allocator (we want std's own heap, since psshd is a std payload).
+[target.'cfg(target_vendor = "sie")'.dependencies]
+ps5        = { path = "vendor/ps5-rust/crates/ps5", default-features = false }
+ps5-std-rt = { path = "vendor/ps5-rust/crates/ps5-std-rt" }
+# Kernel/ptrace helpers for platform/procspawn (ITEM-029).
+ps5-sys    = { path = "vendor/ps5-rust/crates/ps5-sys" }
+
+# SSH server stack (ITEM-002 #2.2). ring backend, not the default
+# aws-lc-rs (needs CMake + a large C tree); default-features = false is
+# load-bearing so aws-lc-rs does not come in alongside ring.
+russh = { version = "0.65.2", default-features = false, features = ["ring", "flate2", "rsa"] }
+# Feature set proven on the console by ps5-rust's tokio_server example.
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "macros", "sync"] }
+
+# Host-key generation (ITEM-002 #2.4): russh::keys::PrivateKey::random
+# needs a CryptoRng; ssh-key's own getrandom feature is off, so use
+# rand::rng() as 2.1's Decisions pin. Already in the tree via russh.
+rand = { version = "0.10.4", default-features = false, features = ["thread_rng"] }
+
+# Constant-time password compare (ITEM-003 #3.2). Already in the tree via
+# russh (2.6.1 = current stable per cargo search).
+subtle = { version = "2.6.1", default-features = false }
+
+# SFTP subsystem (ITEM-025 #25.2): protocol codec + request dispatcher; the
+# std::fs backend is src/sftp.rs. 3.0.1 = current stable (crates.io
+# max_stable_version 2026-11-19); it does not pin a russh version.
+russh-sftp = "3.0.1"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+
+# ITEM-069 #69.2: vendored uucore 0.13.0 (re-vendored from 0.12.0 by
+# #165.1) with one additional public function,
+# `uucore::set_fork_child_argv`, so psshd's forkd server can feed the
+# applet's real argv to the uucore `ARGV` LazyLock BEFORE
+# `EXECUTION_PHRASE`/`UTIL_NAME` force it. In a forked (not exec'd)
+# applet child, `std::env::args_os()` can come back empty (COW residue
+# seeded boot, see docs/records/wall-1-66-71.md "Wall-1 empty argv"), which
+# makes uucore panic on `ARGV[0]` -> SIGABRT -> Syscore reap and takes
+# the console down (Wall 1). Patching uucore at the single read site
+# is the DoD's "(b) the applet path no longer reads
+# std::env::args_os()" branch. Later patches: #170 `read_dir_entries`
+# in safe_traversal.rs (docs/records/dir-rewind-170.md) and #168.2
+# build.rs printing its `rerun-if-changed` paths relative to the crate
+# (a target/ cloned into another worktree stays Fresh;
+# docs/records/build-reuse-168.md). None changes the public API, so every
+# `uu_*` sub-crate (uu_ls/uu_wc/...) still builds against it unchanged.
+#
+# ITEM-071's vendored uu_ls (two direct `std::env::args*` reads routed
+# through uucore) is gone since #165.1: upstream uu_ls 0.13.0 dropped
+# both reads (`dired::is_dired_arg_present` and the `config.rs`
+# program-name read), so the registry crate is used as is
+# (docs/records/pseudobsd-applets-165.md "165.1").
+[patch.crates-io]
+uucore = { path = "contrib/uucore-0.13.0" }
+# 165.7: diffutils 0.6.0 with a lib entry for cmp and diff taking an argv
+# iterator (docs/records/pseudobsd-applets-165.md "165.7").
+diffutils = { path = "contrib/diffutils-0.6.0" }
+# #189: uu_du 0.13.0 without its printing thread (docs/records/uutils-batch-189.md "du -s hang").
+uu_du = { path = "contrib/uu_du-0.13.0" }
+
+# #213.2: brush-core with handler-free signal listeners on FreeBSD/macOS
+# (docs/records/sh-sigint-213.md). Removing this section is the revert.
+[patch."https://github.com/reubeno/brush.git"]
+brush-core = { path = "contrib/brush-core-fbd1eb3" }

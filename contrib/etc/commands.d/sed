@@ -1,0 +1,7 @@
+command=sed
+implementation=coreutils
+version=0.3.0
+upstream=https://github.com/uutils/sed
+license=MIT
+coverage=not measured
+gaps=not measured

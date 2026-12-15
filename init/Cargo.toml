@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# init -- PseudoBSD's supervisor (ITEM-046).
+# Spawns psshd through the spawn library, waits, restarts it with backoff,
+# gives up on a crash loop. Design: docs/pseudobsd.md "The first init
+# (#46, design 2026-11-19)".
+#
+# GPL-3.0-or-later while it links psshd's platform code (the vendored
+# GPL-3 PS5 runtime); it relicenses with ITEM-021. The std runtime glue arrives through the psshd
+# crate's platform module, so this manifest names no vendor path.
+
+[package]
+name = "init"
+version = "0.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[[bin]]
+name = "init"
+path = "src/main.rs"
+
+[dependencies]
+psshd = { path = ".." }
+libc  = "0.2.191"
+# #257.8: a pure-Rust zstd decoder (MIT; no C, no build script) for the bundle archive. Newest
+# stable 0.9.1 (crates.io API, 2026-12-14). Default features off: `hash` (twox-hash) only checks
+# a zstd frame checksum, and the archive has none (each file has its sha256 in the manifest).
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"], optional = true }
+# #257.9: the unpack checks every file it writes by its sha256, read back from disk. 0.11.1 is the
+# version already in Cargo.lock (through russh); 0.11.3 is the newest stable (crates.io API,
+# 2026-12-14), but moving the lock changes every ELF that hashes (installer-257.md, 257.1 follow-ups).
+sha2 = { version = "0.11.1", default-features = false, optional = true }
+
+[features]
+# #257.8: a bundled init (`make bundle` -> build/init-bundle.elf) carries the compressed install
+# archive tools/make-bundle.sh wrote, named by PSEUDOBSD_BUNDLE at build time. Off by default:
+# the plain init.elf the operator install uploads is unchanged. #257.9: with it, init unpacks the
+# archive into the prefix on its first run (src/unpack.rs).
+bundle = ["dep:ruzstd", "dep:sha2"]

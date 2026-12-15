@@ -1,0 +1,26 @@
+# Build config for the PS5 std target.
+#
+# Shape mirrors zsshd's tools/rust-rfork-probe/.cargo/config.toml. The
+# `target = ...` line points at psshd's own target spec (#21.3,
+# src/platform/x86_64-sie-ps5-std.json): validated inert when it was first
+# added (docs/clean-room/research.md "21.3"), then wired in here by #113.3.
+# rustc's own normalized `--print target-spec-json` output for this spec is
+# byte-identical to the vendored one apart from `metadata.description`
+# (Checked 2026-12-13, both quoted in docs/clean-room/research.md "21.3").
+
+[build]
+target = "src/platform/x86_64-sie-ps5-std.json"
+
+# Drop the random linker-generated build-id so two clean builds of the
+# same source produce the same stripped sha256. Without this, the
+# .note.gnu.build-id section carries a fresh random 16 bytes every link
+# (zsshd #100.2, 2026-11-18). `make` does not use this array: it passes the
+# same flag as CARGO_ENCODED_RUSTFLAGS, which replaces it, because cargo
+# also merges the main checkout's copy of this file into a worktree under
+# it and the doubled flags changed ELF bytes (#178). Keep the two in step.
+[target.x86_64-sie-ps5-std]
+rustflags = ["-C", "link-arg=-Wl,--build-id=none"]
+
+[unstable]
+build-std = ["std", "panic_abort"]
+json-target-spec = true

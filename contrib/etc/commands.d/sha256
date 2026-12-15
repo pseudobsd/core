@@ -1,0 +1,7 @@
+command=sha256
+implementation=zsshd-cmds
+version=0.0.0
+upstream=in-repo
+license=MIT
+coverage=not measured
+gaps=not measured

@@ -1,0 +1,151 @@
+# PseudoBSD system profile, read by `sh -l` (contrib/sh sources it at login).
+# Installed to /data/pseudobsd/etc/profile by the install step.
+# Layout: docs/decisions/0002-filesystem-layout.md.
+#
+# PATH and TMPDIR repeat what psshd puts in every child's environment, so a
+# login shell started some other way gets them too.
+PATH=/data/pseudobsd/bin
+TMPDIR=/data/pseudobsd/tmp
+# No `\u`: the console has no user database, so brush's `\u` lookup fails ("sh: no current
+# user") and the interactive login shell exits at its first prompt (#161, live 2026-12-08). psshd
+# sets USER in every child's environment.
+PS1="${USER:-user}"'@pseudobsd:\w\$ '
+export PATH TMPDIR PS1
+# zsshd's `quit` (an alias of `exit` there, #166 D3): a function, since aliases do not expand in
+# a non-interactive shell.
+quit() { exit "$@"; }
+# `which` has no crate (no uu_which) and no psshd code: brush's `command` builtin already
+# resolves a name through aliases, functions, builtins and PATH (`command -v`, rc 1 when a
+# name is not found). A function, so it exists in login shells (`sh -l`), not in `sh -c` (#165.4).
+which() { command -v "$@"; }
+# `man` (#195): no manual pages are installed, so `man <name>` pages the applet's own `--help`
+# through `less`. A function, so it exists in login shells (`sh -l`), not in `sh -c`. Real pages
+# stay a later item only if someone asks for them.
+# An empty or unknown name gets a message, not a pager full of "not found". Applets without a
+# `--help` (the hand-written ones) show their usage line or error instead.
+man() {
+  [ -n "$1" ] || { echo "usage: man <command>" >&2; return 2; }
+  command -v "$1" >/dev/null || { echo "man: no such command: $1" >&2; return 1; }
+  # `less` fails ("No such file or directory") when its stdout is a pipe (the 2026-12-09 shared
+  # run), so it pages only on a terminal; into a pipe or file the text passes through.
+  # The text is captured first, so a pager that fails on a terminal still shows it.
+  local t
+  t=$("$1" --help 2>&1)
+  if [ -t 1 ]; then printf '%s\n' "$t" | less || printf '%s\n' "$t"; else printf '%s\n' "$t"; fi
+}
+# `whereis` (#191.7): FreeBSD's `name: path ...` line for each name, searching PATH only (no man
+# pages or sources are installed). A name with no file prints nothing, as FreeBSD does; the status
+# is 0 either way. A function, so it exists in login shells (`sh -l`), not in `sh -c`.
+whereis() {
+  [ $# -gt 0 ] || { echo "usage: whereis name ..." >&2; return 1; }
+  local n d r o
+  for n in "$@"; do
+    r=""
+    o=$IFS
+    IFS=:
+    for d in $PATH; do
+      [ -f "$d/$n" ] && [ -x "$d/$n" ] && r="$r $d/$n"
+    done
+    IFS=$o
+    [ -z "$r" ] || echo "$n:$r"
+  done
+  return 0
+}
+# `watch` (#233): `watch [-n secs] [-c count] command ...` runs the command line through `sh -c`
+# every secs seconds (default 2, a positive decimal), after a header line (interval, command, date);
+# on a terminal each pass clears the screen first. `-c count` stops after that many passes (a
+# bounded form for scripts and the shared-run check). Ctrl-C (#213: the login `sh` ignores SIGINT
+# and forwards it to the running child) kills the command or the sleep; the loop sees the failed
+# sleep or the 130 and returns 130 to the prompt (a command that itself exits 130 also ends it; a
+# Ctrl-C landing on `clear` or `date` is lost, the next one works). The command line runs in a
+# child (`sh -c`); whether a builtin-only line such as `while :; do :; done` can be interrupted is
+# Not checked. Usage errors return 2. A function, so it
+# exists in login shells (`sh -l`) only, not in `sh -c 'watch ...'`.
+watch() {
+  local n=2 c=0 rc i=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -n|-c) [ $# -ge 2 ] || { echo "usage: watch [-n secs] [-c count] command ..." >&2; return 2; }
+             if [ "$1" = -n ]; then n=$2; else c=$2; fi
+             shift 2 ;;
+      --) shift; break ;;
+      *) break ;;
+    esac
+  done
+  [ $# -gt 0 ] || { echo "usage: watch [-n secs] [-c count] command ..." >&2; return 2; }
+  case "$n" in
+    ""|*[!0-9.]*|*.*.*) echo "watch: bad interval: $n" >&2; return 2 ;;
+    *[1-9]*) ;;
+    *) echo "watch: bad interval: $n" >&2; return 2 ;;
+  esac
+  case "$c" in
+    ""|*[!0-9]*) echo "watch: bad count: $c" >&2; return 2 ;;
+  esac
+  while :; do
+    [ -t 1 ] && clear
+    echo "Every ${n}s: $*    $(date)"
+    echo
+    sh -c "$*"
+    rc=$?
+    [ "$rc" -eq 130 ] && return 130
+    i=$((i + 1))
+    if [ "$c" -gt 0 ] && [ "$i" -ge "$c" ]; then return 0; fi
+    sleep "$n" || return 130
+  done
+}
+# `shutdown` (#234): `shutdown -r now` runs `reboot`; `shutdown -p now` and `shutdown -h now` say the
+# PS5 rests rather than powers off, then run `rest`. The time is `now` or `+0` only; anything else
+# (no flag, another flag, another time, a delay, extra arguments) prints the usage line to stderr,
+# returns 2 and changes nothing. No wall message. `halt` and `poweroff` are not defined. A function,
+# so it exists in login shells (`sh -l`) only, not in `sh -c 'shutdown ...'`.
+shutdown() {
+  # One flat case, no `||` + brace group: brush hung every login that defined a nested-case
+  # arm `cmd || { ...; return 127; } ;;` (2026-12-10 shared run, bisected on the console).
+  case "$#:$1:$2" in
+    2:-r:now|2:-r:+0) reboot; return $? ;;
+    2:-p:now|2:-p:+0|2:-h:now|2:-h:+0)
+      if command -v rest >/dev/null; then
+        echo "shutdown: the PS5 rests; it does not power off"; rest; return $?
+      fi
+      echo "shutdown: rest not found" >&2; return 127 ;;
+  esac
+  echo "usage: shutdown -r|-p|-h now|+0   (-r reboots; -p and -h rest the console)" >&2
+  return 2
+}
+# `cmdinfo` (#204.7): the command table (commands.d/<cmd>, one key=value file per command, format
+# in docs/adding-commands.md "Command names and implementations"). `cmdinfo <cmd>` prints that
+# file as `key: value` lines; `cmdinfo` alone prints one line per command: name, implementation,
+# version, coverage (the field as the file holds it, `not measured` included). An unknown name
+# gets a message and rc 1, so does a name with a `/` (no path walking). The table folder is
+# ${PSEUDOBSD_ETC:-/data/pseudobsd/etc}/commands.d. A function, so it exists in login shells only.
+cmdinfo() {
+  local d f n k v impl ver cov
+  d="${PSEUDOBSD_ETC:-/data/pseudobsd/etc}/commands.d"
+  if [ $# -gt 1 ]; then echo "usage: cmdinfo [command]" >&2; return 2; fi
+  if [ $# -eq 1 ]; then
+    case "$1" in
+      ""|*/*|.*) echo "cmdinfo: no such command: $1" >&2; return 1 ;;
+    esac
+    [ -f "$d/$1" ] || { echo "cmdinfo: no such command: $1" >&2; return 1; }
+    while IFS== read -r k v || [ -n "$k" ]; do
+      [ -n "$k" ] && echo "$k: $v"
+    done < "$d/$1"
+    return 0
+  fi
+  for f in "$d"/*; do
+    [ -f "$f" ] || continue
+    n=${f##*/}
+    impl=""
+    ver=""
+    cov=""
+    while IFS== read -r k v || [ -n "$k" ]; do
+      case "$k" in
+        implementation) impl=$v ;;
+        version) ver=$v ;;
+        coverage) cov=$v ;;
+      esac
+    done < "$f"
+    echo "$n  $impl  $ver  $cov"
+  done
+  return 0
+}

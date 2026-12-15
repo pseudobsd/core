@@ -1,0 +1,8 @@
+command=sh
+implementation=sh
+version=0.5.0+fbd1eb3
+upstream=https://github.com/reubeno/brush
+license=GPL-3.0-or-later
+coverage=96.1% POSIX sh checklist (85 done + 1 partial of 89), brush fbd1eb3 on a host
+gaps=no alias expansion in scripts, $! is empty (wait $! returns 0), no trap on signals (USR1 kills the shell), fc has no history
+record=coverage-editors-sh-208.md

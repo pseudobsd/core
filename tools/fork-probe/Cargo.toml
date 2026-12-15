@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# fork-probe -- ITEM-064 probe payloads (64.2): `forkd-probe` (the
+# single-threaded fork server) and `forkd-client` (the driver). The
+# go/no-go live probes (64.3-64.5) exercise the fork-server mechanism
+# before any protocol or server code is written: fd handoff over AF_UNIX
+# + SCM_RIGHTS, brush `sh -c` in a forked child on a current-thread
+# tokio runtime, the #41 pipe ratchet under fork, and crash-vs-exit-0
+# through the status byte.
+#
+# Two bins in one crate (both console-only; the host build type-checks
+# but runs nothing -- see .CONFIG.md "Host-side cargo check"):
+#   forkd-probe  -- single-threaded AF_UNIX server; per request it forks
+#                   one child and hands it applet argv + three fds.
+#   forkd-client -- connects, sends a command, reads output + status,
+#                   writes /data/psshd/forkd-probe-result.txt.
+#
+# Deliberately no tokio and no std::thread in the forkd-probe SERVER
+# process: the only threads there are the SDK crt's own. The `sh` applet
+# is the one thing that builds a tokio runtime, and it does so in the
+# CHILD, after the fork, on the current thread (feature `rt`, not
+# `rt-multi-thread`).
+
+[package]
+name = "fork-probe"
+version = "0.0.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+name = "fork_probe"
+path = "src/lib.rs"
+
+[[bin]]
+name = "forkd-probe"
+path = "src/forkd_probe.rs"
+
+[[bin]]
+name = "forkd-client"
+path = "src/forkd_client.rs"
+
+[dependencies]
+libc = "0.2.191"
+
+# brush for the `sh` applet, same pinned git rev as contrib/sh (Checked
+# 2026-11-19 #27.3: crates.io brush-core max stable is 0.5.0, no
+# ProcessLauncher; brush main HEAD fbd1eb3).
+brush-core = { git = "https://github.com/reubeno/brush.git", rev = "fbd1eb36158384bbd5ad542445a5324bebefce78" }
+brush-builtins = { git = "https://github.com/reubeno/brush.git", rev = "fbd1eb36158384bbd5ad542445a5324bebefce78" }
+
+# uutils applets for the probe commands (echo, ls, true). Same 0.13.0 pin
+# as contrib/coreutils.
+uu_echo = "0.13.0"
+uu_ls = "0.13.0"
+uu_true = "0.13.0"
+
+# The `sh` applet builds a current-thread runtime in the child. Feature
+# `rt` (not `rt-multi-thread`): the probe verifies brush runs on a
+# current-thread runtime in a forked child (64.1). `net` + `time` feed
+# `Builder::enable_all`.
+tokio = { version = "1.54.1", features = ["rt", "net", "time", "macros", "sync", "io-util"] }
+
+# A Rust std binary on the PS5 target needs the std runtime glue plus the
+# ps5 crate for klog; both are workspace deps, so no vendor path is named.
+[target.'cfg(target_vendor = "sie")'.dependencies]
+ps5.workspace = true
+ps5-std-rt.workspace = true

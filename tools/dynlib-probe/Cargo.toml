@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# dynlib-probe -- ITEM-124.7 (shared by 124.2 and #118.4). Standalone Rust
+# std payload, modelled on tools/syscall-probe, that raw-syscalls 591
+# (sys_dynlib_dlsym), 592 (sys_dynlib_get_list) and 593
+# (sys_dynlib_get_info) and reports each call's return, errno, and
+# (for 591) the resolved address compared against this ELF's own
+# SDK-bound import address for the same symbol. Excludes 594
+# (sys_dynlib_load_prx) entirely; never injects into another process.
+# See src/main.rs's module doc for the full citation trail.
+
+[package]
+name = "dynlib-probe"
+version = "0.0.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[[bin]]
+name = "dynlib-probe"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2.191"
+# SHA-1 for the clean-room NID algorithm (docs/clean-room/import-resolution.md
+# section 2a) -- a public hash construction, not SDK/GPL source. 0.11.0 is
+# the latest stable release (checked 2026-12-13) and is already the version
+# this workspace resolves transitively (russh/ssh-key/uucore -> sha1 0.11.0
+# in Cargo.lock).
+sha1 = "0.11.0"
+
+# A Rust std binary on the PS5 target needs the std runtime glue plus the
+# ps5 crate for klog and firmware version (same as tools/syscall-probe).
+[target.'cfg(target_vendor = "sie")'.dependencies]
+ps5.workspace = true
+ps5-std-rt.workspace = true

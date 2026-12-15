@@ -1,0 +1,79 @@
+name: release
+# Full PS5 cross-build: fetch the SDK (sha256-pinned), stage ps5-rust at
+# the pinned commit, run `make` and assert the output ELF is under 2 MiB.
+# No release upload: CLAUDE.md "Current license phase" rules out publishing
+# ELFs while psshd is GPL-3. The build runs on every push so regressions
+# in the cross-build are caught in CI, not at console-deploy time.
+on: [push, pull_request]
+
+env:
+  # Pinned SDK (CLAUDE.md "SDK pin").
+  PS5_PAYLOAD_SDK_VERSION: v0.45
+  PS5_PAYLOAD_SDK_URL: https://github.com/ps5-payload-dev/sdk/releases/download/v0.45/ps5-payload-sdk.zip
+  PS5_SDK_SHA256: 5fac64093d0e3e69f2584ce7935f24f703f622d9681f1495c85b9f00d1291a2c
+  # psshd item ITEM-001 DoD cap.
+  ELF_MAX_BYTES: 2097152
+
+jobs:
+  cross-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      # Keep in step with rust-toolchain.toml (#44).
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-11-19
+          components: rust-src
+
+      - name: install LLVM + lld (for libclang and the linker)
+        run: |
+          set -eu
+          # The act runner container runs as root and has no sudo (ITEM-018).
+          SUDO=""
+          if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then SUDO=sudo; fi
+          $SUDO apt-get update -y
+          $SUDO apt-get install -y --no-install-recommends \
+            llvm lld clang libclang-dev file
+          echo "LIBCLANG_PATH=$(dirname "$(ldconfig -p | awk '/libclang-[0-9]+\.so/ {print $NF; exit}')")" >> "$GITHUB_ENV"
+
+      - name: fetch PS5 payload SDK (sha256-pinned)
+        run: |
+          set -eu
+          mkdir -p "$HOME/sdk"
+          curl -fsSL -o "$HOME/sdk/ps5-payload-sdk.zip" "$PS5_PAYLOAD_SDK_URL"
+          got=$(sha256sum "$HOME/sdk/ps5-payload-sdk.zip" | awk '{print $1}')
+          if [ "$got" != "$PS5_SDK_SHA256" ]; then
+            echo "SDK sha256 mismatch: expected $PS5_SDK_SHA256, got $got" >&2
+            exit 1
+          fi
+          (cd "$HOME/sdk" && unzip -q ps5-payload-sdk.zip)
+          echo "PS5_PAYLOAD_SDK=$HOME/sdk/ps5-payload-sdk" >> "$GITHUB_ENV"
+
+      - name: build (stages vendor/ps5-rust at pinned rev, strips)
+        run: make
+
+      - name: size assertion (<2 MiB)
+        run: |
+          set -eu
+          sz=$(stat -c %s build/psshd.elf)
+          echo "psshd.elf: $sz bytes (cap $ELF_MAX_BYTES)"
+          if [ "$sz" -ge "$ELF_MAX_BYTES" ]; then
+            echo "ELF exceeds the ITEM-001 cap ($ELF_MAX_BYTES bytes)" >&2
+            exit 1
+          fi
+
+      - name: NEEDED allowlist (no libSceSystemService)
+        run: |
+          set -eu
+          needed=$("$PS5_PAYLOAD_SDK/bin/prospero-readelf" -d build/psshd.elf \
+            2>/dev/null | awk '/NEEDED/ {print $NF}' | tr -d '[]' || true)
+          if [ -z "$needed" ]; then
+            # Fall back to the system llvm-readelf if prospero-readelf is absent
+            needed=$(llvm-readelf -d build/psshd.elf | awk '/NEEDED/ {print $NF}' | tr -d '[]')
+          fi
+          echo "NEEDED: $needed"
+          if echo "$needed" | grep -q libSceSystemService; then
+            echo "libSceSystemService is NEEDED -- forbidden (CLAUDE.md PS5 SDK rules)" >&2
+            exit 1
+          fi
