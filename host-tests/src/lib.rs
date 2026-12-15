@@ -249,6 +249,11 @@ pub mod supervise;
 #[path = "../../init/src/bootenv.rs"]
 pub mod bootenv;
 
+// init's single-instance lock (ITEM-257 #257.9 hardening; plain init too since #257.21). std +
+// libc only.
+#[path = "../../init/src/init_lock.rs"]
+pub mod init_lock;
+
 // init's bundle unpack (ITEM-257 #257.9), on a temp prefix. Test-only: it hashes with sha2, a
 // dev-dependency here; names `crate::layout`, above.
 #[cfg(test)]

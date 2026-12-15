@@ -310,24 +310,27 @@ mod tests {
         }
     }
 
-    fn repeat(
-        marker: PathBuf,
-        password: &str,
-        sent: &Sent,
-        log: &Log,
-    ) -> Repeat<impl Fn(&str) -> Result<(), String> + Send + 'static, impl Fn() -> Option<Ipv4Addr> + Send + 'static, impl Fn(&str) + Send + Clone + 'static> {
+    /// The test repeat: `send` boxed and `ip` a plain fn, so only `log` stays generic (#257.19,
+    /// clippy `type_complexity`).
+    type TestRepeat<L> = Repeat<Box<dyn Fn(&str) -> Result<(), String> + Send>, fn() -> Option<Ipv4Addr>, L>;
+
+    fn test_ip() -> Option<Ipv4Addr> {
+        Some(Ipv4Addr::new(192, 0, 2, 11))
+    }
+
+    fn repeat(marker: PathBuf, password: &str, sent: &Sent, log: &Log) -> TestRepeat<impl Fn(&str) + Send + Clone + 'static> {
         let s = Arc::clone(sent);
         Repeat {
             marker,
             user: "psbsd".to_string(),
             password: password.as_bytes().to_vec(),
             port: 2222,
-            ip: || Some(Ipv4Addr::new(192, 0, 2, 11)),
+            ip: test_ip,
             schedule: fast,
-            send: move |m: &str| {
+            send: Box::new(move |m: &str| {
                 s.lock().unwrap().push(m.to_string());
                 Ok(())
-            },
+            }),
             log: sink(log),
         }
     }

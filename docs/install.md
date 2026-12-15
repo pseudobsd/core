@@ -7,16 +7,16 @@ maintainer's loader tooling: unpack, notification, password login, notification 
 **Not yet run on a console:** the default build (prefix `/data/pseudobsd`, port 22), the package
 install of step 6 (a test-prefix init skips it and only starts the bundled pkg read-only, which
 worked), step 7, and the upgrade and failure paths below. Where a claim is not checked on the
-console, the text says so. Also, **the bundled `init.elf` cannot be built from the
-public repo yet**: the public export leaves out `contrib/bundle.lock` and `contrib/bundle.mk`
-(they name a private host) until the packages have a public home, so `make bundle` exists only in
-this private repo for now. Nothing here is a release; there are no published ELFs while psshd is GPL-3.
+console, the text says so. The bundled `init.elf` is built with `make fetch-bundle bundle`, in this
+repo and in the public one (#259.16: the public `contrib/bundle.lock` names the packages' public repos;
+`BUNDLE_GIT_BASE` in `contrib/bundle.mk` fetches them from a mirror). Nothing here is a release;
+there are no published ELFs while psshd is GPL-3.
 
 ## What you need
 
 - A PS5 that already runs an ELF loader listening on port 9021 (the same kind of loader you use for
   other payloads), and a way to send it a file.
-- The bundled init ELF: `build/init-bundle.elf`, from `make bundle` (about 11.9 MB; 11,997,328
+- The bundled init ELF: `build/init-bundle.elf`, from `make fetch-bundle bundle` (about 11.9 MB; 11,997,328
   bytes in the 257.14 build). It carries every program, compressed, and unpacks itself on the
   console; there is no PC-side tooling beyond the send.
 - Send the **bundled** ELF, not the plain `build/init.elf`. The plain one carries no archive and does
@@ -75,8 +75,8 @@ recovery step.
 
 ## Upgrading
 
-A bundled init takes a single-instance lock (`/data/pseudobsd/run/init.lock`). If you send a new
-bundled init while the old one is still running, the new one logs `init: another init holds ...,
+Every init, bundled or plain, takes a single-instance lock (`/data/pseudobsd/run/init.lock`). If you
+send a new init while the old one is still running, the new one logs `init: another init holds ...,
 exiting (no unpack, no psshd)` and exits with status 1; nothing is changed. **Stop the running init
 first.** How a user stops it (the loader's own tools, or a reboot) is not documented in the records and
 **not checked**; the lock is released when init exits.

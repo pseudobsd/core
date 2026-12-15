@@ -71,9 +71,8 @@ pub const BUNDLE_KEY: &str = "bundle=";
 pub const TMP_SUFFIX: &str = ".unpack-tmp";
 /// Files under this directory are never overwritten when present (secrets and settings).
 pub const KEEP_DIR: &str = "etc/psshd/";
-/// The single-instance lock file, relative to the prefix (#257 hardening; [`lock_single_instance`]).
-/// Never unlinked: a new file at the path would be a new inode, and two inits would both "hold" it.
-pub const LOCK: &str = "run/init.lock";
+// The single-instance lock (#257 hardening), shared with plain init since #257.21: `init_lock.rs`.
+pub use crate::init_lock::LOCK;
 /// #257.18: the operator install's record (`tools/pseudobsd-install.sh`), relative to the prefix;
 /// removed by an unpack that writes any file ([`unpack`]).
 pub const OPERATOR_VERSION: &str = "VERSION";
@@ -246,9 +245,9 @@ pub enum PkgOutcome {
 /// `PREFIX/var/bundle/pseudobsd-pkg.elf install --prefix <root> --db-dir PKG_DB <file>`, stdout and
 /// stderr to [`PKGS_LOG`]. `root` is pkg's install root: `/` on the console; the packages' files
 /// land at `root` + [`PACKAGE_PREFIX`], which must be `prefix`, else `Skipped` (a test-prefix init,
-/// provisional call, revisit: installer-257.md "257.10"). #257.17: a skipping init
+/// maintainer accepted 2026-12-15 07:24 PST: installer-257.md "257.10"). #257.17: a skipping init
 /// instead runs `PREFIX/var/bundle/pseudobsd-pkg.elf help` (#257.18; read-only) by the same spawn,
-/// log and deadline, its result in `Skipped.probe` (provisional call, revisit:
+/// log and deadline, its result in `Skipped.probe` (maintainer accepted 2026-12-15 07:24 PST:
 /// installer-257.md "257.17", "257.18").
 ///
 /// Every `Command` (argv, env) is built before the first spawn; the spawn library runs the child
@@ -569,7 +568,7 @@ impl PkgJob {
 
 /// #257.18: run [`install_packages`] and log [`pkg_klog_lines`] on a thread of its own, so init
 /// supervises psshd meanwhile (a pkg is limited by [`PKG_TIMEOUT`], 300 s, and psshd must not wait
-/// for it: provisional call, revisit, installer-257.md "257.18"). Everything the
+/// for it: maintainer accepted 2026-12-15 07:24 PST, installer-257.md "257.18"). Everything the
 /// thread uses is owned; `log` gets every line (init: klog). The spawn library serializes spawns
 /// (its spawn lock) and each waiter reaps only its own pid, so this thread and the supervise loop
 /// do not interfere. `None` when the thread cannot be started: logged, nothing installed, no marker
@@ -615,50 +614,111 @@ fn last_line(p: &Path) -> String {
     l.chars().take(200).collect()
 }
 
-/// The result of [`lock_single_instance`].
-#[derive(Debug)]
-pub enum Lock {
-    /// This process holds the lock as long as the file stays open (keep it until exit).
-    Held(fs::File),
-    /// Another process holds it.
-    Busy,
+/// #257.20: the directory of psshd's credentials, relative to the prefix (psshd's
+/// `config::DEFAULT_ETC_DIR`; a `state_dir` set in `pseudobsd.conf` is not followed here).
+pub const PSSHD_ETC: &str = "etc/psshd";
+/// #257.20: the password file's name in [`PSSHD_ETC`] (`config::Settings::password_path`).
+pub const PASSWORD_NAME: &str = "password";
+/// #257.20: `authorized_keys` in [`PSSHD_ETC`] (`config::Settings::authorized_keys_path`).
+pub const AUTHORIZED_KEYS_NAME: &str = "authorized_keys";
+/// #257.20: the user a generated first-login password names. A copy of
+/// `src/platform/credentials.rs` `FIRST_LOGIN_USER` (that module is private to psshd; a host test
+/// checks the two are equal).
+pub const FIRST_LOGIN_USER: &str = "psbsd";
+/// #257.20: the most of the password file read to find its user name (one short line).
+const PASSWORD_READ_CAP: u64 = 4096;
+
+/// What [`reset_pending_password`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasswordReset {
+    /// No first-login marker: nothing under `etc/psshd/` was touched.
+    NoMarker,
+    /// The marker stands but there is no password file (psshd generates one anyway).
+    NoPassword,
+    /// The marker stands and the password file names another user: kept.
+    OtherUser,
+    /// The marker stands but `authorized_keys` holds a key: psshd would not generate a new
+    /// password, so the file is kept (removing it would stop psshd starting at all).
+    KeysPresent,
+    /// The `psbsd` password file was removed; psshd generates and shows a new one.
+    Removed,
 }
 
-/// The single-instance guard of a bundled init (#257 hardening, from the 257.9 review): an
-/// exclusive, non-blocking `flock` on `PREFIX/run/init.lock`. Two inits started at once would
-/// otherwise unpack into the same `.unpack-tmp` names and supervise two psshds. The lock lives on
-/// the open file, so it goes away with the process (no stale lock after a crash); the file is
-/// opened close-on-exec (std's default), so no child keeps it. `Busy` only for EWOULDBLOCK; any
-/// other error is returned and the caller fails closed (provisional call, revisit:
-/// flock is exported by the SDK's libkernel but not yet proven live; installer-257.md "257.9").
-pub fn lock_single_instance(prefix: &Path) -> Result<Lock, String> {
-    let p = prefix.join(LOCK);
-    if let Some(d) = p.parent() {
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o755)
-            .create(d)
-            .map_err(|e| format!("create {}: {}", d.display(), e))?;
+/// #257.20 (decision 16): a first-login password lost before the first login is regenerated on
+/// the next send of a bundled init. While psshd's first-login marker (`first_login::MARKER_NAME`)
+/// stands in `PREFIX/etc/psshd/`, remove `etc/psshd/password` when its line still names
+/// [`FIRST_LOGIN_USER`] and `authorized_keys` holds no key line, so psshd (started after this)
+/// generates a new password and shows it. With no marker nothing is touched (not even read).
+/// A symlinked `etc/psshd` or password file is refused (`Err`, nothing removed): only a regular
+/// file is read (`O_NOFOLLOW`) and unlinked. Never reads past the user name into a log: the
+/// caller logs the outcome only.
+pub fn reset_pending_password(prefix: &Path) -> Result<PasswordReset, String> {
+    let etc = prefix.join(PSSHD_ETC);
+    let marker = etc.join(crate::first_login::MARKER_NAME);
+    // Present the way psshd's `first_login::decide` counts it: anything at the path, unfollowed.
+    match fs::symlink_metadata(&marker) {
+        Ok(_) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(PasswordReset::NoMarker),
+        Err(e) => return Err(format!("stat {}: {}", marker.display(), e)),
     }
+    match fs::symlink_metadata(&etc) {
+        Ok(m) if m.file_type().is_dir() => {}
+        Ok(_) => return Err(format!("refused: {} is not a directory (a symlink?)", etc.display())),
+        Err(e) => return Err(format!("stat {}: {}", etc.display(), e)),
+    }
+    let pw = etc.join(PASSWORD_NAME);
+    match fs::symlink_metadata(&pw) {
+        Ok(m) if m.file_type().is_symlink() => {
+            return Err(format!("refused: {} is a symlink", pw.display()))
+        }
+        Ok(m) if !m.file_type().is_file() => {
+            return Err(format!("refused: {} is not a regular file", pw.display()))
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(PasswordReset::NoPassword),
+        Err(e) => return Err(format!("stat {}: {}", pw.display(), e)),
+    }
+    // O_NOFOLLOW: a symlink swapped in after the lstat fails the open (ELOOP; EMLINK on FreeBSD).
     let f = fs::OpenOptions::new()
         .read(true)
-        .write(true)
-        .create(true)
-        // Never truncate: the lock is the inode, not its bytes, and a second init must not
-        // write to the file the first one holds.
-        .truncate(false)
-        .mode(0o644)
-        .open(&p)
-        .map_err(|e| format!("open {}: {}", p.display(), e))?;
-    // SAFETY: flock on a valid fd that `f` owns for the whole call.
-    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-        return Ok(Lock::Held(f));
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(&pw)
+        .map_err(|e| format!("open {}: {}", pw.display(), e))?;
+    let m = f.metadata().map_err(|e| format!("stat {}: {}", pw.display(), e))?;
+    if !m.file_type().is_file() {
+        return Err(format!("refused: {} is not a regular file", pw.display()));
     }
-    let e = io::Error::last_os_error();
-    if e.raw_os_error() == Some(libc::EWOULDBLOCK) {
-        Ok(Lock::Busy)
-    } else {
-        Err(format!("flock {}: {}", p.display(), e))
+    let mut head = Vec::new();
+    f.take(PASSWORD_READ_CAP)
+        .read_to_end(&mut head)
+        .map_err(|e| format!("read {}: {}", pw.display(), e))?;
+    // `user:password`, split on the first ':' as psshd's `load_credentials_from` does.
+    let user = head.split(|&b| b == b':').next().filter(|_| head.contains(&b':'));
+    let names_psbsd = user == Some(FIRST_LOGIN_USER.as_bytes());
+    // Wipe the copy: it holds the password.
+    head.iter_mut().for_each(|b| *b = 0);
+    if !names_psbsd {
+        return Ok(PasswordReset::OtherUser);
+    }
+    if !authorized_keys_absent(&etc.join(AUTHORIZED_KEYS_NAME)) {
+        return Ok(PasswordReset::KeysPresent);
+    }
+    // unlink never follows a symlink: a swap after the open removes the link, not its target.
+    fs::remove_file(&pw).map_err(|e| format!("remove {}: {}", pw.display(), e))?;
+    let _ = sync_dir(&etc);
+    Ok(PasswordReset::Removed)
+}
+
+/// #257.20: psshd's `credentials::authorized_keys_absent`, copied (that module is private to
+/// psshd): true when `path` is missing or every line is blank or a `#` comment; any other read
+/// error counts as present.
+fn authorized_keys_absent(path: &Path) -> bool {
+    match fs::read(path) {
+        Ok(bytes) => bytes.split(|&b| b == b'\n').all(|line| {
+            let t = line.trim_ascii();
+            t.is_empty() || t.starts_with(b"#")
+        }),
+        Err(e) => e.kind() == io::ErrorKind::NotFound,
     }
 }
 
@@ -1191,22 +1251,9 @@ mod tests {
     }
 
     #[test]
-    fn a_second_instance_is_refused_while_the_lock_is_held() {
-        let p = temp_prefix("lock");
-        let first = match lock_single_instance(&p) {
-            Ok(Lock::Held(f)) => f,
-            other => panic!("first lock: {:?}", other),
-        };
-        assert!(p.join(LOCK).is_file());
-        // flock belongs to the open file, so a second open in this process stands in for a
-        // second init.
-        assert!(matches!(lock_single_instance(&p), Ok(Lock::Busy)));
-        assert!(matches!(lock_single_instance(&p), Ok(Lock::Busy)));
-        drop(first);
-        assert!(matches!(lock_single_instance(&p), Ok(Lock::Held(_))));
-        // A manifest cannot name the lock file (a rename over it would split the lock).
+    fn a_manifest_cannot_name_the_lock_file() {
+        // A rename over it would split the lock (the lock itself: init_lock.rs).
         assert!(check_path(LOCK).is_err());
-        let _ = fs::remove_dir_all(&p);
     }
 
     #[test]
@@ -1658,5 +1705,121 @@ echo "$n $v installed"
         let log = fs::read_to_string(test_prefix.join(PKGS_LOG)).unwrap();
         assert!(log.lines().nth(1) == Some(PKG_PROBE_MARK), "{:?}", log);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// #257.20: a prefix with `etc/psshd/password` holding `line` (mode 0600), plus the
+    /// first-login marker when `marker`. Returns (prefix, password path, marker path).
+    fn pending(tag: &str, line: &[u8], marker: bool) -> (PathBuf, PathBuf, PathBuf) {
+        let p = temp_prefix(tag);
+        let etc = p.join(PSSHD_ETC);
+        fs::create_dir_all(&etc).unwrap();
+        let pw = etc.join(PASSWORD_NAME);
+        fs::write(&pw, line).unwrap();
+        fs::set_permissions(&pw, fs::Permissions::from_mode(0o600)).unwrap();
+        let m = crate::first_login::marker_path(&pw);
+        if marker {
+            fs::write(&m, b"").unwrap();
+        }
+        (p, pw, m)
+    }
+
+    #[test]
+    fn reset_names_match_psshd() {
+        assert_eq!(FIRST_LOGIN_USER, crate::credentials::FIRST_LOGIN_USER);
+        let s = crate::config::Settings {
+            state_dir: None,
+            ..crate::config::Settings::default()
+        };
+        let etc = PathBuf::from(crate::config::DEFAULT_ETC_DIR);
+        assert_eq!(s.password_path(), etc.join(PASSWORD_NAME));
+        assert_eq!(s.authorized_keys_path(), etc.join(AUTHORIZED_KEYS_NAME));
+        assert!(etc.ends_with(PSSHD_ETC));
+    }
+
+    #[test]
+    fn reset_removes_a_pending_psbsd_password_and_psshd_makes_a_new_one() {
+        let (p, pw, m) = pending("reset-psbsd", b"psbsd:k7mq3-x9tfa\n", true);
+        assert_eq!(reset_pending_password(&p), Ok(PasswordReset::Removed));
+        assert!(fs::symlink_metadata(&pw).is_err(), "password file removed");
+        assert!(m.exists(), "the marker stays: psshd's first login removes it");
+        // The next psshd start (no authorized_keys): a new password is generated and shown.
+        let ak = p.join(PSSHD_ETC).join(AUTHORIZED_KEYS_NAME);
+        let c = crate::credentials::load_or_generate_from(&pw, &ak, &m).unwrap();
+        assert!(c.generated);
+        assert_eq!(c.user, "psbsd");
+        assert_ne!(c.password, b"k7mq3-x9tfa");
+        assert_eq!(crate::first_login::decide(c.generated, &m, |_| {}), crate::first_login::Show::Generated);
+        let _ = fs::remove_dir_all(&p);
+    }
+
+    #[test]
+    fn reset_without_a_marker_touches_nothing() {
+        let (p, pw, _) = pending("reset-nomarker", b"psbsd:k7mq3-x9tfa\n", false);
+        let past = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+        fs::File::options().write(true).open(&pw).unwrap().set_modified(past).unwrap();
+        let before = snapshot(&p);
+        assert_eq!(reset_pending_password(&p), Ok(PasswordReset::NoMarker));
+        assert_eq!(snapshot(&p), before, "bytes, mode and mtime unchanged");
+        assert_eq!(fs::metadata(&pw).unwrap().modified().unwrap(), past);
+        let _ = fs::remove_dir_all(&p);
+    }
+
+    #[test]
+    fn reset_keeps_a_password_naming_another_user() {
+        for (i, line) in [&b"alice:secret\n"[..], b"psbsdx:secret\n", b"psbsd\n", b"Psbsd:x\n"].iter().enumerate() {
+            let (p, pw, _) = pending(&format!("reset-other-{}", i), line, true);
+            let before = snapshot(&p);
+            assert_eq!(reset_pending_password(&p), Ok(PasswordReset::OtherUser), "{:?}", line);
+            assert_eq!(snapshot(&p), before);
+            assert_eq!(fs::read(&pw).unwrap(), *line);
+            let _ = fs::remove_dir_all(&p);
+        }
+    }
+
+    #[test]
+    fn reset_keeps_the_password_when_authorized_keys_has_a_key() {
+        let (p, pw, _) = pending("reset-keys", b"psbsd:k7mq3-x9tfa\n", true);
+        fs::write(p.join(PSSHD_ETC).join(AUTHORIZED_KEYS_NAME), b"# mine\nssh-ed25519 AAAA mine\n").unwrap();
+        assert_eq!(reset_pending_password(&p), Ok(PasswordReset::KeysPresent));
+        assert_eq!(fs::read(&pw).unwrap(), b"psbsd:k7mq3-x9tfa\n");
+        // A file of comments only counts as no key (psshd would generate).
+        fs::write(p.join(PSSHD_ETC).join(AUTHORIZED_KEYS_NAME), b"# none yet\n\n").unwrap();
+        assert_eq!(reset_pending_password(&p), Ok(PasswordReset::Removed));
+        let _ = fs::remove_dir_all(&p);
+    }
+
+    #[test]
+    fn reset_with_a_marker_and_no_password_is_a_no_op() {
+        let (p, pw, m) = pending("reset-nopw", b"", true);
+        fs::remove_file(&pw).unwrap();
+        assert_eq!(reset_pending_password(&p), Ok(PasswordReset::NoPassword));
+        assert!(m.exists());
+        let _ = fs::remove_dir_all(&p);
+    }
+
+    #[test]
+    fn reset_refuses_a_symlinked_password_or_etc_dir() {
+        // The password path a symlink to a psbsd file elsewhere: refused, neither removed.
+        let (p, pw, _) = pending("reset-symlink", b"", true);
+        fs::remove_file(&pw).unwrap();
+        let target = p.join("elsewhere");
+        fs::write(&target, b"psbsd:k7mq3-x9tfa\n").unwrap();
+        std::os::unix::fs::symlink(&target, &pw).unwrap();
+        let e = reset_pending_password(&p).unwrap_err();
+        assert!(e.contains("symlink"), "{}", e);
+        assert!(fs::symlink_metadata(&pw).unwrap().file_type().is_symlink());
+        assert_eq!(fs::read(&target).unwrap(), b"psbsd:k7mq3-x9tfa\n");
+        let _ = fs::remove_dir_all(&p);
+
+        // etc/psshd itself a symlink to a real directory holding the marker and a psbsd password.
+        let (real, real_pw, _) = pending("reset-symlink-dir-real", b"psbsd:k7mq3-x9tfa\n", true);
+        let p = temp_prefix("reset-symlink-dir");
+        fs::create_dir_all(p.join("etc")).unwrap();
+        std::os::unix::fs::symlink(real.join(PSSHD_ETC), p.join(PSSHD_ETC)).unwrap();
+        let e = reset_pending_password(&p).unwrap_err();
+        assert!(e.contains("refused"), "{}", e);
+        assert_eq!(fs::read(&real_pw).unwrap(), b"psbsd:k7mq3-x9tfa\n");
+        let _ = fs::remove_dir_all(&p);
+        let _ = fs::remove_dir_all(&real);
     }
 }

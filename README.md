@@ -59,10 +59,13 @@ build (prefix `/data/pseudobsd`, port 22), the package install of step 5 (a test
 only checks that it can start the package tool), and steps 6-7. Where a detail is not checked on the
 console, the step says so.
 
-**You cannot follow this yet from this repository alone.** The bundled `init` ELF it starts from is
-made by `make bundle`, which needs `contrib/bundle.lock` and `contrib/bundle.mk`; the public export
-leaves both out until the packages (nano, vi, the package tool) have a public home, and no ELFs are
-published (see License posture). Until then the bundle exists only where those two files do.
+No ELFs are published (see License posture), so you build the bundled `init` ELF yourself:
+`make fetch-bundle bundle`, with the same SDK settings as `make` and `zstd` on your PATH.
+`fetch-bundle` clones the package tool, nano and vi at the commits `contrib/bundle.lock` pins (from
+`https://github.com/pseudobsd/`; `BUNDLE_GIT_BASE=<url prefix ending in />` fetches them from a
+mirror instead), builds them and checks each result's sha256 against the lock (an arm64 host: the
+hashes hold for one host architecture). `bundle` then writes `build/init-bundle.elf`. Those GitHub
+repos are not populated yet; until they are, this works only with `BUNDLE_GIT_BASE` pointing at a mirror.
 
 What you need: a PS5 already running an ELF loader that listens on port 9021, a way to send it a file,
 and the bundled ELF (`build/init-bundle.elf`, about 11.9 MB, carrying every program compressed).
