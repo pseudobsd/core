@@ -21,8 +21,9 @@ over ssh and get a shell and a POSIX-like userland.
 Editors, the package tool and other ports live in their own repositories and build against this one
 through `tools/package-kit/`.
 
-PseudoBSD is the successor to [zsshd](https://github.com/jinxcase000/zsshd). The server is written
-new; a few commands are built from zsshd's C sources (`contrib/net/zsshd/`, `contrib/zsshd-cmds/`).
+PseudoBSD started from [zsshd](https://github.com/jinxcase000/zsshd) as its initial base and is now its
+own base system. The server is written new; a few commands are still built from zsshd's C sources
+(`contrib/net/zsshd/`, `contrib/zsshd-cmds/`).
 
 Note on references: paths such as `docs/records/...` and numbers such as `#169` name files and
 backlog items of the private development repository this tree is exported from. They are provenance for
