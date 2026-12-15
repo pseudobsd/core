@@ -1,12 +1,14 @@
 # Installing PseudoBSD on a PS5
 
-Status (2026-12-15): **run on a console once, with a test build.** #257.14 (PS5 13.60, 2026-12-15,
+Status (2026-12-15): **run on a console twice.** #257.14 (PS5 13.60,
 [`records/installer-257.md`](records/installer-257.md) "257.14") ran steps 1-5 below with a
-`FEATURES=psshd/test-prefix` bundle (prefix `/data/pseudobsd-test`, port 2222), sent through the
-maintainer's loader tooling: unpack, notification, password login, notification off, marker removed.
-**Not yet run on a console:** the default build (prefix `/data/pseudobsd`, port 22), the package
-install of step 6 (a test-prefix init skips it and only starts the bundled pkg read-only, which
-worked), step 7, and the upgrade and failure paths below. Where a claim is not checked on the
+`FEATURES=psshd/test-prefix` bundle (prefix `/data/pseudobsd-test`, port 2222): unpack, notification,
+password login, notification off, marker removed. The release-candidate run (PS5 13.60,
+[`records/rc-run-step6.md`](records/rc-run-step6.md)) installed the public repo's default build into an
+empty `/data/pseudobsd` on port 22: unpack, first-login password login, nano, vi and pkg installed,
+the user-session checks passed. Both sent the ELF through the maintainer's loader tooling (reactor),
+not the stock elfldr. **Not yet run on a console:** step 7 (autostart), the lost-password re-send, and
+the upgrade and failure paths below. Where a claim is not checked on the
 console, the text says so. The bundled `init.elf` is built with `make fetch-bundle bundle`, in this
 repo and in the public one (#259.16: the public `contrib/bundle.lock` names the packages' public repos;
 `BUNDLE_GIT_BASE` in `contrib/bundle.mk` fetches them from a mirror). Nothing here is a release;
@@ -61,17 +63,24 @@ there are no published ELFs while psshd is GPL-3.
    with its usage line), not the install.
 7. **Make it start on boot.** PseudoBSD has no boot hook of its own; `/` is read-only. Add the same
    bundled init ELF to your loader's autoload list, or send it again after every boot. This is your
-   loader's job, not something this repo installs.
+   loader's job, not something this repo installs. **Log in once before you reboot:** until the first
+   login, every new start of the bundled ELF (a re-send, or the autoload after a reboot) shows a new
+   password and the old one stops working (see the next section).
 
 ## If you missed the notification
 
 The notification is sent again every 6 seconds for the first 5 minutes after start, then every 60
 seconds, until the first accepted login. The pending marker (`etc/psshd/first-login-pending`) is
-kept on disk, so if init or the console restarts before anyone logs in, the repeat resumes. So wait for
-the next one, or look at the screen after the next send. How long one toast stays visible, and
+kept on disk, so if psshd restarts under the same init before anyone logs in, the repeat resumes with
+the same password. So wait for the next one, or look at the screen after the next send. How long one toast stays visible, and
 whether repeats stack or replace each other, are **not checked** on the PS5 (257.14 saw a toast before the login and none after it, nothing more). There is no
-other way to read the password built; if it is lost before a first login, this procedure has no
-recovery step.
+other way to read the password. **If it is lost before a first login, send the bundled ELF again**
+(after a reboot, or once the running init is gone: a second init exits while the first holds its lock,
+see "Upgrading"). Every new start of the bundled ELF while the first login is still pending (a re-send
+or a boot autoload) removes the old `psbsd` password file before psshd starts, so psshd makes and shows
+a **new** password and the old one no longer works. It keeps the old file when `authorized_keys`
+already holds a key. After the first login nothing under `etc/psshd/` is touched. Built and
+host-tested only; **not checked** on a console (257.20).
 
 ## Upgrading
 
@@ -104,17 +113,18 @@ tool you already have; this repo does not provide one to a new user.
 
 ## Where this comes from
 
-All in [`records/installer-257.md`](records/installer-257.md) unless noted; the rows are in ITEM-257
-(deleted on close, see git history).
+All in [`records/installer-257.md`](records/installer-257.md) unless noted; its "Decisions (final)"
+has every decision with its reason (ITEM-257 itself was deleted on close, see git history).
 
 - Which file to send, size, `make bundle`: 257.8; payload size limits (a 17 MB payload loads, a 42 MB
   one is refused): 257.2; decision 2 (one bundled init, compressed archive).
 - Plain init's behaviour with no psshd file: `init/src/supervise.rs` (read, not run on a console).
 - Unpack, marker, never overwriting `etc/psshd/`, fail-closed lines: 257.9.
-- Single-instance lock and the exit on a re-send: 257.9 "Hardening".
+- Single-instance lock and the exit on a re-send: 257.9 "Hardening"; plain init takes it too: 257.21.
+- A lost first-login password regenerated on re-send: 257.20 (decision 16).
 - Stale `VERSION` removal, psshd before pkg, the pkg thread: 257.18.
 - Package install, once-marker, fail-open: 257.10; read-only probe in a test-prefix init: 257.17;
   the operator install over a bundled prefix: 257.11.
 - The notification text, user `psbsd`, the repeat schedule, the console IP method: 257.3, 257.4, 257.6.
 - The password format and when it is generated: 257.5.
-- Autostart is the loader's job: ITEM-257 decision 4 (`docs/pseudobsd.md` "init and reactor").
+- Autostart is the loader's job: decision 4 (`docs/pseudobsd.md` "init and reactor").

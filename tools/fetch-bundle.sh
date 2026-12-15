@@ -18,7 +18,9 @@
 #      skips that and uses the given packager), then runs `make PS5=1 all package` in each repo;
 #   4. copies each `artifact` to --out (default build/bundle) under a temp name, checks its size and
 #      sha256 against the lock, and renames it only on a match.
-# When every artifact in --out already matches, it builds nothing. A clone kept from an earlier
+# When every artifact in --out already matches AND --out/.pins (written after the last good build)
+# names the lock's repo commits, it builds nothing; a pin change with unchanged sha256 lines
+# therefore still builds and checks the new commits (#257.16; it used to pass silently). A clone kept from an earlier
 # run keeps its target/ and build/ (cargo rebuilds incrementally); --clean removes every untracked
 # and ignored file in each clone and its submodules first (`git clean -ffdx`), for a from-scratch build.
 #
@@ -100,7 +102,12 @@ arch=${FETCH_BUNDLE_ARCH:-$(uname -m)}
 [ "$arch" = "$host_arch" ] || die 3 "this host is $arch; the lock's sha256s are for $host_arch (ELF hashes only repeat on one host arch, docs/rust.md \"Deterministic builds\"); build on a $host_arch host"
 
 # ---- already fetched? ----
+# .pins: one "repo <name> <commit>" line per lock repo, in lock order, written only after every
+# artifact of a build matched; the shortcut needs it to equal the lock's repos.
+pins_file=$out/.pins
+want_pins=$(for r in "${repos[@]}"; do set -- $r; echo "repo $1 $3"; done)
 all_ok=1
+if [ ! -f "$pins_file" ] || [ "$(cat "$pins_file")" != "$want_pins" ]; then all_ok=0; fi
 for a in "${arts[@]}"; do
   set -- $a
   f=$out/$(basename "$2")
@@ -146,7 +153,7 @@ for r in "${repos[@]}"; do
     git -C "$dir" fetch --quiet --no-recurse-submodules origin || die 4 "$name: git fetch origin failed"
   fi
   git -C "$dir" cat-file -e "$commit^{commit}" 2>/dev/null || die 4 "$name: commit $commit not found in $url"
-  git -C "$dir" -c advice.detachedHead=false checkout --quiet --force --detach "$commit" || die 4 "$name: checkout $commit failed"
+  git -C "$dir" -c advice.detachedHead=false -c submodule.recurse=false checkout --quiet --force --detach "$commit" || die 4 "$name: checkout $commit failed"
   head=$(git -C "$dir" rev-parse HEAD)
   [ "$head" = "$commit" ] || die 4 "$name: HEAD is $head after checkout, want $commit"
   # A clone kept from before a .gitmodules URL change still has the old URL in .git/config
@@ -186,6 +193,7 @@ done
 
 # ---- check and place ----
 mkdir -p "$out"
+rm -f "$pins_file"
 fail=0
 for a in "${arts[@]}"; do
   set -- $a
@@ -211,4 +219,5 @@ for a in "${arts[@]}"; do
   fi
 done
 [ $fail = 0 ] || die 1 "sha256 or size mismatch; nothing refused was left in $out"
+{ printf '%s\n' "$want_pins" >"$pins_file.tmp" && mv -f "$pins_file.tmp" "$pins_file"; } || die 2 "cannot write $pins_file"
 echo "fetch-bundle: all ${#arts[@]} artifacts match $lock"
