@@ -1,0 +1,178 @@
+# tools/third-party-notices/sdk-linked.txt -- the PS5 payload SDK parts the release programs link,
+# with their notices (#267.9). tools/third-party-notices.sh copies this file, minus its `#` lines,
+# into the SDK section of docs/public/THIRD-PARTY-NOTICES; the file is a stamped input.
+#
+# The per-program lists were read from each program's lld link map (-Map), at SDK v0.45, core
+# commit cf09bece, the bundled packages at their contrib/bundle.lock commits; the method, the raw
+# lists and how to redo them are docs/records/third-party-notices-267.md section 11. They do NOT
+# update themselves: redo them after an SDK bump, a platform runtime bump, or a change that may
+# pull in another libc function (section 11 "Redo"). The notice texts are the upstream sources'
+# own header comments at tag v0.45 (https://github.com/ps5-payload-dev/sdk, libc/*.c), copied
+# with the comment markers removed; musl's copyright sign is written (c) to keep this file ASCII.
+Linked into the release programs (read from each program's link map). The platform runtime
+above bundles a copy of the SDK's libc.a (without its syscalls.o), so a member taken from that
+copy is listed like one taken from the SDK's own libc.a:
+
+  psshd          crt1.o; libc.a: arc4random.o dlfcn.o mman.o
+  init           crt1.o; libc.a: mman.o
+  sh             crt1.o; libc.a: __xuname.o arc4random.o dlfcn.o getmntinfo.o grp.o killpg.o
+                   localtime.o mman.o netdb.o nl_langinfo.o passwd.o pipe2.o
+  coreutils      crt1.o; libc.a: __xuname.o arc4random.o dlfcn.o getmntinfo.o grp.o isatty.o
+                   localtime.o mman.o netdb.o nl_langinfo.o passwd.o pipe2.o termios.o
+  sysutils       crt1.o; libc.a: dlfcn.o mman.o regcomp.o regerror.o regexec.o regfree.o
+  pty-accept     crt1.o; libc.a: mman.o pipe2.o
+  net            crt1.o; libc.a: localtime.o netdb.o
+  zsshd-cmds     crt1.o; libc.a: __xuname.o dlfcn.o getmntinfo.o gmtime.o isatty.o localtime.o
+                   netdb.o regcomp.o regexec.o regfree.o syscalls.o
+  pseudobsd-pkg  crt1.o; libc.a: arc4random.o mman.o
+  nano-rust      crt1.o; libc.a: arc4random.o mman.o pipe2.o
+  vi-rust        crt1.o; libc.a: arc4random.o mman.o pipe2.o
+  wget-rust      crt1.o; libc.a: arc4random.o isatty.o mman.o netdb.o
+
+No release program links crti.o, crtn.o, crtbegin*.o or crtend*.o (in this SDK they are empty
+archives), or any member of libc++.a, libc++abi.a, libc++experimental.a, libunwind.a or libufs.a. The SDK's lib*.so files are link
+stubs naming the console's own system libraries; no code of theirs is copied into a program.
+
+Licenses of the linked parts (each upstream source file's own header, at tag v0.45):
+
+  GPL-3.0-or-later (the GNU GPL version 3 text is the LICENSE file at the top of this source
+  tree): crt1.o (upstream crt/*.c and crt/_start.S; Copyright (C) 2024-2026 John Tornblom, and
+  for crt/kernel_procio.c Copyright (C) 2026 John Tornblom, idlesauce, and sleirsgoevy), and the
+  libc.a members dlfcn.o, grp.o, isatty.o, localtime.o, mman.o, netdb.o, nl_langinfo.o,
+  passwd.o, pipe2.o, syscalls.o (upstream libc/<name>.c; Copyright (C) 2024-2025 John Tornblom).
+
+  BSD, The Regents of the University of California: __xuname.o; getmntinfo.o, killpg.o,
+  termios.o; regcomp.o, regerror.o, regexec.o, regfree.o (with Henry Spencer). Their notices:
+
+  __xuname.o (libc/__xuname.c):
+
+    Copyright (c) 1994
+            The Regents of the University of California.  All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions
+    are met:
+    1. Redistributions of source code must retain the above copyright
+       notice, this list of conditions and the following disclaimer.
+    2. Redistributions in binary form must reproduce the above copyright
+       notice, this list of conditions and the following disclaimer in the
+       documentation and/or other materials provided with the distribution.
+    4. Neither the name of the University nor the names of its contributors
+       may be used to endorse or promote products derived from this software
+       without specific prior written permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE REGENTS AND CONTRIBUTORS ``AS IS'' AND
+    ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+    IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+    ARE DISCLAIMED.  IN NO EVENT SHALL THE REGENTS OR CONTRIBUTORS BE LIABLE
+    FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+    DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+    OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+    HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+    LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+    OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+    SUCH DAMAGE.
+
+  getmntinfo.o, killpg.o, termios.o (libc/getmntinfo.c, libc/killpg.c, libc/termios.c; the same
+  text in all three):
+
+    Copyright (c) 1989, 1993
+            The Regents of the University of California.  All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions
+    are met:
+    1. Redistributions of source code must retain the above copyright
+       notice, this list of conditions and the following disclaimer.
+    2. Redistributions in binary form must reproduce the above copyright
+       notice, this list of conditions and the following disclaimer in the
+       documentation and/or other materials provided with the distribution.
+    4. Neither the name of the University nor the names of its contributors
+       may be used to endorse or promote products derived from this software
+       without specific prior written permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE REGENTS AND CONTRIBUTORS ``AS IS'' AND
+    ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+    IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+    ARE DISCLAIMED.  IN NO EVENT SHALL THE REGENTS OR CONTRIBUTORS BE LIABLE
+    FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+    DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+    OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+    HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+    LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+    OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+    SUCH DAMAGE.
+
+  regcomp.o, regerror.o, regexec.o, regfree.o (libc/regcomp.c, regerror.c, regexec.c, regfree.c;
+  the same text in all four):
+
+    Copyright (c) 1992, 1993, 1994 Henry Spencer.
+    Copyright (c) 1992, 1993, 1994
+            The Regents of the University of California.  All rights reserved.
+
+    This code is derived from software contributed to Berkeley by
+    Henry Spencer.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions
+    are met:
+    1. Redistributions of source code must retain the above copyright
+       notice, this list of conditions and the following disclaimer.
+    2. Redistributions in binary form must reproduce the above copyright
+       notice, this list of conditions and the following disclaimer in the
+       documentation and/or other materials provided with the distribution.
+    3. Neither the name of the University nor the names of its contributors
+       may be used to endorse or promote products derived from this software
+       without specific prior written permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE REGENTS AND CONTRIBUTORS ``AS IS'' AND
+    ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+    IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+    ARE DISCLAIMED.  IN NO EVENT SHALL THE REGENTS OR CONTRIBUTORS BE LIABLE
+    FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+    DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+    OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+    HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+    LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+    OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+    SUCH DAMAGE.
+
+  arc4random.o (libc/arc4random.c), OpenBSD:
+
+    Copyright (c) 1996, David Mazieres <dm@uun.org>
+    Copyright (c) 2008, Damien Miller <djm@openbsd.org>
+
+    Permission to use, copy, modify, and distribute this software for any
+    purpose with or without fee is hereby granted, provided that the above
+    copyright notice and this permission notice appear in all copies.
+
+    THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+    WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+    MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+    ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+    WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+    ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+    OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+  gmtime.o (libc/gmtime.c), musl, MIT:
+
+    Copyright (c) 2005-2020 Rich Felker, et al.
+
+    Permission is hereby granted, free of charge, to any person obtaining
+    a copy of this software and associated documentation files (the
+    "Software"), to deal in the Software without restriction, including
+    without limitation the rights to use, copy, modify, merge, publish,
+    distribute, sublicense, and/or sell copies of the Software, and to
+    permit persons to whom the Software is furnished to do so, subject to
+    the following conditions:
+
+    The above copyright notice and this permission notice shall be
+    included in all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+    EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+    MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+    IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+    CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+    TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+    SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

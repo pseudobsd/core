@@ -82,11 +82,6 @@ NET_SRCS := $(shell find contrib/net -type f \( -name '*.c' -o -name '*.h' \) 2>
 SYSUTILS_ELF := build/sysutils.elf
 SYSUTILS_UNSTRIPPED := target/x86_64-sie-ps5-std/release/sysutils
 
-# ITEM-202: mwget, the contrib ELF behind the `wget` command (contrib/wget, a workspace member
-# built by the same cargo invocation; third-party, its own license, README.md there).
-MWGET_ELF := build/mwget.elf
-MWGET_UNSTRIPPED := target/x86_64-sie-ps5-std/release/mwget
-
 # ITEM-057: heap-probe, a Rust std payload that reports its own libc
 # heap ceiling (contrib/heap-probe, a workspace member built by the
 # same cargo invocation).
@@ -192,7 +187,7 @@ BIG_PROBE_IV := 3235372e312069762030303030303031
 # ITEM-092 PS5 numbering gate: run tools/check-sdk-stubs.sh on every ELF the
 # `all:` target produces. Add a new ELF here (not only in `all:`) so #91's
 # probe ELF and any future workspace member are gated too.
-ELF_LIST := $(ELF) $(ACCEPT_ELF) $(HELLO_ELF) $(COREUTILS_ELF) $(SH_ELF) $(SYSUTILS_ELF) $(MWGET_ELF) $(HEAP_PROBE_ELF) $(INIT_ELF) $(FORKD_PROBE_ELF) $(FORKD_CLIENT_ELF) $(SYSCALL_PROBE_ELF) $(DYNLIB_PROBE_ELF) $(PTY_ACCEPT_ELF) $(NET_ELF)
+ELF_LIST := $(ELF) $(ACCEPT_ELF) $(HELLO_ELF) $(COREUTILS_ELF) $(SH_ELF) $(SYSUTILS_ELF) $(HEAP_PROBE_ELF) $(INIT_ELF) $(FORKD_PROBE_ELF) $(FORKD_CLIENT_ELF) $(SYSCALL_PROBE_ELF) $(DYNLIB_PROBE_ELF) $(PTY_ACCEPT_ELF) $(NET_ELF)
 
 all: $(ELF_LIST) check-sdk-stubs profile
 
@@ -206,7 +201,7 @@ LINK_MAPS_DIR := build/.link-maps
 # ELF has no symbol table, which silently zeroed out its check 2 in the first draft:
 # orchestrator review 2026-12-13 caught build/psshd.elf + a one-line junk map printing a
 # false "0 hit(s)", rc 0).
-UNSTRIPPED_LIST := $(UNSTRIPPED) $(ACCEPT_UNSTRIPPED) $(HELLO_UNSTRIPPED) $(COREUTILS_UNSTRIPPED) $(SH_UNSTRIPPED) $(SYSUTILS_UNSTRIPPED) $(MWGET_UNSTRIPPED) $(HEAP_PROBE_UNSTRIPPED) $(INIT_UNSTRIPPED) $(FORKD_PROBE_UNSTRIPPED) $(FORKD_CLIENT_UNSTRIPPED) $(SYSCALL_PROBE_UNSTRIPPED) $(DYNLIB_PROBE_UNSTRIPPED) $(PTY_ACCEPT_UNSTRIPPED) build/net.unstripped
+UNSTRIPPED_LIST := $(UNSTRIPPED) $(ACCEPT_UNSTRIPPED) $(HELLO_UNSTRIPPED) $(COREUTILS_UNSTRIPPED) $(SH_UNSTRIPPED) $(SYSUTILS_UNSTRIPPED) $(HEAP_PROBE_UNSTRIPPED) $(INIT_UNSTRIPPED) $(FORKD_PROBE_UNSTRIPPED) $(FORKD_CLIENT_UNSTRIPPED) $(SYSCALL_PROBE_UNSTRIPPED) $(DYNLIB_PROBE_UNSTRIPPED) $(PTY_ACCEPT_UNSTRIPPED) build/net.unstripped
 
 # cargo's own per-unit cache (this toolchain's build-std + custom json-target-spec puts
 # every unit's output here, not under release/deps/) can satisfy a later `make` with no
@@ -231,6 +226,8 @@ gpl-link-audit-relink:
 # today's hit count is large and that is the point of this row. A tool error (rc 2: a
 # missing map, a stripped ELF, a junk map, llvm-nm itself failing) DOES fail the build --
 # `|| true` must never swallow it, only a real rc 1.
+# After the loop it also runs tools/sdk-linked-check.sh (#267.10): a difference between the maps and the
+# release notices' list of linked SDK parts fails the target.
 gpl-link-audit:
 	@$(MAKE) gpl-link-audit-relink
 	@$(MAKE) $(ELF_LIST)
@@ -243,6 +240,9 @@ gpl-link-audit:
 	  total=$$((total + 1)); \
 	done; \
 	echo "gpl-link-audit  checked $$total ELFs, maps in $(LINK_MAPS_DIR)"
+	@# #267.10: the SDK parts these maps link must equal the per-program lists the release notices carry
+	@# (tools/third-party-notices/sdk-linked.txt, hand data); a difference fails here, naming the program and member.
+	@tools/sdk-linked-check.sh --require psshd,init,sh,coreutils,sysutils,pty-accept,net $(LINK_MAPS_DIR)
 
 # Rewritten only when the content changes (keeps the mtime stable). Install build/profile,
 # not contrib/etc/profile, to $(PSEUDOBSD_PREFIX)/etc/profile.
@@ -300,7 +300,6 @@ HELLO_SRCS := $(shell find contrib/hello -type f \( -name '*.rs' -o -name 'Cargo
 COREUTILS_SRCS := $(shell find contrib/coreutils -type f \( -name '*.rs' -o -name 'Cargo.toml' \) 2>/dev/null)
 SH_SRCS := $(shell find contrib/sh -type f \( -name '*.rs' -o -name 'Cargo.toml' \) 2>/dev/null)
 SYSUTILS_SRCS := $(shell find contrib/sysutils -type f \( -name '*.rs' -o -name 'Cargo.toml' \) 2>/dev/null)
-MWGET_SRCS := $(shell find contrib/wget -type f \( -name '*.rs' -o -name 'Cargo.toml' \) 2>/dev/null)
 HEAP_PROBE_SRCS := $(shell find contrib/heap-probe -type f \( -name '*.rs' -o -name 'Cargo.toml' \) 2>/dev/null)
 INIT_SRCS := $(shell find init -type f \( -name '*.rs' -o -name 'Cargo.toml' \) 2>/dev/null)
 ACCEPT_SRCS := $(shell find tools/spawn-accept -type f \( -name '*.rs' -o -name '*.c' -o -name 'Cargo.toml' \) 2>/dev/null)
@@ -340,7 +339,7 @@ $(shell mkdir -p build; [ -f $(FEATURES_STAMP) ] && [ "$$(cat $(FEATURES_STAMP))
 #   member ELFs differ again (console-run.sh then reports STALE-BINARY).
 # Force one scope with `make CARGO_SCOPE=workspace|member <goals>` (command line only).
 # Checked equal: default FEATURES, psshd/test-prefix, sh/forkd-test,psshd/test-prefix.
-MEMBER_ELFS := $(ELF) $(ACCEPT_ELF) $(HELLO_ELF) $(COREUTILS_ELF) $(SH_ELF) $(SYSUTILS_ELF) $(MWGET_ELF) $(HEAP_PROBE_ELF) $(INIT_ELF) $(FORKD_PROBE_ELF) $(FORKD_CLIENT_ELF) $(SYSCALL_PROBE_ELF) $(DYNLIB_PROBE_ELF) $(PTY_ACCEPT_ELF)
+MEMBER_ELFS := $(ELF) $(ACCEPT_ELF) $(HELLO_ELF) $(COREUTILS_ELF) $(SH_ELF) $(SYSUTILS_ELF) $(HEAP_PROBE_ELF) $(INIT_ELF) $(FORKD_PROBE_ELF) $(FORKD_CLIENT_ELF) $(SYSCALL_PROBE_ELF) $(DYNLIB_PROBE_ELF) $(PTY_ACCEPT_ELF)
 comma := ,
 FEATURE_LIST := $(subst $(comma), ,$(FEATURES))
 FEATURE_PKG_ENTRIES := $(foreach f,$(FEATURE_LIST),$(if $(findstring /,$(f)),$(f)))
@@ -374,7 +373,7 @@ CARGO_PS5 = set -eu; \
 	  "CC_x86_64-sie-ps5-std=$(PS5_PAYLOAD_SDK)/bin/prospero-clang" \
 	  "AR_x86_64-sie-ps5-std=$(PS5_PAYLOAD_SDK)/bin/prospero-ar" \
 	  cargo build --release
-CARGO_PREREQS := $(FEATURES_STAMP) vendor $(RUST_SRCS) $(ACCEPT_SRCS) $(HELLO_SRCS) $(COREUTILS_SRCS) $(SH_SRCS) $(SYSUTILS_SRCS) $(MWGET_SRCS) $(HEAP_PROBE_SRCS) $(INIT_SRCS) $(FORK_PROBE_SRCS) $(SYSCALL_PROBE_SRCS) $(DYNLIB_PROBE_SRCS) $(PTY_ACCEPT_SRCS) $(BIG_PROBE_SRCS) Cargo.toml .cargo/config.toml
+CARGO_PREREQS := $(FEATURES_STAMP) vendor $(RUST_SRCS) $(ACCEPT_SRCS) $(HELLO_SRCS) $(COREUTILS_SRCS) $(SH_SRCS) $(SYSUTILS_SRCS) $(HEAP_PROBE_SRCS) $(INIT_SRCS) $(FORK_PROBE_SRCS) $(SYSCALL_PROBE_SRCS) $(DYNLIB_PROBE_SRCS) $(PTY_ACCEPT_SRCS) $(BIG_PROBE_SRCS) Cargo.toml .cargo/config.toml
 
 ifeq ($(CARGO_SCOPE),member)
 # $(call member_cargo,<unstripped path>,<package>,<bin>): one member's own cargo build. A real
@@ -389,7 +388,6 @@ $(eval $(call member_cargo,$(HELLO_UNSTRIPPED),hello,hello))
 $(eval $(call member_cargo,$(COREUTILS_UNSTRIPPED),coreutils,coreutils))
 $(eval $(call member_cargo,$(SH_UNSTRIPPED),sh,sh))
 $(eval $(call member_cargo,$(SYSUTILS_UNSTRIPPED),sysutils,sysutils))
-$(eval $(call member_cargo,$(MWGET_UNSTRIPPED),mwget,mwget))
 $(eval $(call member_cargo,$(HEAP_PROBE_UNSTRIPPED),heap-probe,heap-probe))
 $(eval $(call member_cargo,$(INIT_UNSTRIPPED),init,init))
 $(eval $(call member_cargo,$(FORKD_PROBE_UNSTRIPPED),fork-probe,forkd-probe))
@@ -406,7 +404,7 @@ $(UNSTRIPPED): $(CARGO_PREREQS)
 # (e.g. a FEATURES change with no source change) does not re-strip until the NEXT make: the ELF
 # in build/ was one build behind (reproduced 2026-11-21 by tools/make-features-test.sh with a
 # fake cargo). With a recipe, make re-reads the mtime after cargo.
-$(ACCEPT_UNSTRIPPED) $(HELLO_UNSTRIPPED) $(COREUTILS_UNSTRIPPED) $(SH_UNSTRIPPED) $(SYSUTILS_UNSTRIPPED) $(MWGET_UNSTRIPPED) $(HEAP_PROBE_UNSTRIPPED) $(INIT_UNSTRIPPED) $(FORKD_PROBE_UNSTRIPPED) $(FORKD_CLIENT_UNSTRIPPED) $(SYSCALL_PROBE_UNSTRIPPED) $(DYNLIB_PROBE_UNSTRIPPED) $(PTY_ACCEPT_UNSTRIPPED): $(UNSTRIPPED)
+$(ACCEPT_UNSTRIPPED) $(HELLO_UNSTRIPPED) $(COREUTILS_UNSTRIPPED) $(SH_UNSTRIPPED) $(SYSUTILS_UNSTRIPPED) $(HEAP_PROBE_UNSTRIPPED) $(INIT_UNSTRIPPED) $(FORKD_PROBE_UNSTRIPPED) $(FORKD_CLIENT_UNSTRIPPED) $(SYSCALL_PROBE_UNSTRIPPED) $(DYNLIB_PROBE_UNSTRIPPED) $(PTY_ACCEPT_UNSTRIPPED): $(UNSTRIPPED)
 	@:
 endif
 
@@ -461,13 +459,6 @@ $(SH_ELF): $(SH_UNSTRIPPED) $(FEATURES_STAMP) $(SH_SRCS)
 
 # Same shape for contrib/sysutils (ITEM-166).
 $(SYSUTILS_ELF): $(SYSUTILS_UNSTRIPPED) $(FEATURES_STAMP) $(SYSUTILS_SRCS)
-	@mkdir -p build
-	"$(PS5_PAYLOAD_SDK)/bin/prospero-strip" -o $@ $<
-	@echo "built  $$(stat -f %z $@ 2>/dev/null || stat -c %s $@) bytes  $@"
-	@shasum -a 256 $@ 2>/dev/null || sha256sum $@
-
-# Same shape for contrib/wget (ITEM-202).
-$(MWGET_ELF): $(MWGET_UNSTRIPPED) $(FEATURES_STAMP) $(MWGET_SRCS)
 	@mkdir -p build
 	"$(PS5_PAYLOAD_SDK)/bin/prospero-strip" -o $@ $<
 	@echo "built  $$(stat -f %z $@ 2>/dev/null || stat -c %s $@) bytes  $@"

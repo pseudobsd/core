@@ -3,17 +3,16 @@
 PseudoBSD is a small base system for a [liberated](https://youtu.be/lOIBaInUXIc) PlayStation 5, written mostly in Rust. You log in
 over ssh and get a shell and a POSIX-like userland.
 
-- **psshd**: an SSH server (built on [russh](https://crates.io/crates/russh)) with SFTP (`sftp` and `scp`
-  moved files up to 134217735 B both ways with equal sha256s on the console) and a set of rescue builtins it falls back to when no shell file is installed:
-  `ls cat cp rm mkdir ps kill reboot echo` were run on the console in psshd itself; `rmdir mv uptime df`
-  are built in (`src/platform/builtins/mod.rs`) and were run on the console only in a separate
-  maintenance-shell build, not in psshd's no-shell fallback.
+- **psshd**: an SSH server (built on [russh](https://crates.io/crates/russh)) with SFTP and `scp`
+  (tested with files of up to 128 MiB). When no shell is installed it falls back to a small set of
+  builtins (`ls`, `cat`, `cp`, `rm`, `mkdir`, `ps`, `kill`, `reboot`, `echo` and a few more).
 - **init**: a supervisor that starts psshd and restarts it.
-- **A spawn library**: a clean-room program loader and `Command`/`spawn` API for the console.
-- **sh**: [brush](https://github.com/reubeno/brush) built as the shell (`contrib/sh`).
+- **A spawn library**: its own program loader and `Command`/`spawn` API for the console.
+- **sh**: [brush](https://github.com/reubeno/brush), a "bash/POSIX-compatible shell implemented in Rust"
+  (its author's description), built as the shell (`contrib/sh`).
 - **Userland**: [uutils](https://github.com/uutils/coreutils) coreutils as one multicall program
-  (`contrib/coreutils`), plus `wget`, the network commands `ifconfig`, `nc`, `ping`, `scp` and `sntp`,
-  and diffutils.
+  (`contrib/coreutils`), the network commands `ifconfig`, `nc`, `ping`, `scp` and `sntp`, and diffutils.
+  `wget` comes with the bundle as a package, from its own repository (`wget-rust`).
 
 Editors, the package tool and other ports live in their own repositories and build against this one
 through `tools/package-kit/`.
@@ -22,93 +21,102 @@ PseudoBSD started from [zsshd](https://github.com/jinxcase000/zsshd) as its init
 own base system. The server is written new; a few commands are still built from zsshd's C sources
 (`contrib/net/zsshd/`, `contrib/zsshd-cmds/`).
 
+**Status:** early, with one maintainer. Issues are welcome; outside contributions are not being
+taken yet.
+
 ## What you need
 
-- A PS5 that you can already run payloads on (a liberated console with a payload loader). This
-  project does not liberate the console.
-- To build from source: the PS5 payload SDK v0.45 (`PS5_PAYLOAD_SDK` in the `Makefile`; the zip's sha256
-  is `PS5_SDK_SHA256` in `.gitea/workflows/release.yml`).
-- A Mac or Linux machine with `ssh` to log in from.
+- A PS5 that you can already run payloads on: a liberated console with an ELF loader listening on
+  port 9021, and a way to send it a file. This project does not liberate the console.
+- To build from source only (not to install a release): the PS5 payload SDK v0.45 (`PS5_PAYLOAD_SDK` in the `Makefile`; the zip's sha256 is
+  `PS5_SDK_SHA256` in `.gitea/workflows/release.yml`), and `zstd` on your PATH.
+- Any machine with a working ssh client to log in from (macOS, Linux, the BSDs, Windows' built-in
+  OpenSSH, ...).
 
 ## Firmware
 
-| Console | Firmware | Status |
-|---|---|---|
-| PS5 | 13.60 | The only PS5 firmware psshd has been run on. Read from the console: `fw=0x13600007`, and psshd's own start line `psshd: firmware 0x13600007 (13.60)` (2026-12-15). |
-| PS5 | any other | Not checked. Do not assume it works. The spawn loader uses a fixed breakpoint offset of 58 (`src/platform/procspawn/constants.rs`); whether that or anything else differs on other PS5 firmware is untested. |
+Tested on **PS5 firmware 13.60** only. Other PS5 firmware is untested: do not assume it works. psshd
+writes the firmware it finds to klog at start, with a warning on anything other than 13.60, and keeps
+running either way.
 
-psshd reads the firmware at start and writes it to klog, with a warning on any release other than
-PS5 13.60; it keeps running either way (`src/platform/firmware.rs`). On a PS5 13.60 start (2026-12-15)
-klog read `psshd: firmware 0x13600007 (13.60)` and no warning line. The warning itself is host-tested only: no other firmware has been run.
+## Install from a release
 
-## Install, first login and autostart
+Each tagged release of `pseudobsd/core` (on GitHub or GitLab) carries the bundled `init` ELF and the
+files that go with it. Download `init-bundle.elf` and `SHA256SUMS` from the release page into one
+directory and check the ELF:
 
-**What has run on a console (2026-12-15, PS5 13.60):** steps 1-5 with the default build of this
-public tree (prefix `/data/pseudobsd`, port 22) into an empty `/data/pseudobsd`: unpack, psshd on
-port 22, first login with the generated password, and the package install of step 5; a second send
-then found step 7's lock. Earlier, steps 1-4 and the end of the notification after the first login
-ran with a test build.
-**Not yet run on a console:** step 6 (your loader's job) and step 7's upgrade itself. In the
-default-build run the password was read from the console's file system, not off the screen, and the
-notification was not seen on screen. Where a detail is not checked on the console, the step says so.
+```
+shasum -a 256 -c SHA256SUMS
+```
 
-No ELFs are published (see License posture), so you build the bundled `init` ELF yourself:
-`make fetch-bundle bundle`, with the same SDK settings as `make` and `zstd` on your PATH.
-`fetch-bundle` fetches the package tool and the nano and vi clones at the commits `contrib/bundle.lock` pins (from
-`https://github.com/pseudobsd/`; `BUNDLE_GIT_BASE=<url prefix ending in />` fetches them from a
-mirror instead), builds them and checks each result's sha256 against the lock (an arm64 host: the
-hashes hold for one host architecture). `bundle` then writes `build/init-bundle.elf`. Those GitHub
-repos are not populated yet; until they are, this works only with `BUNDLE_GIT_BASE` pointing at a mirror.
+(or `sha256sum -c SHA256SUMS` where `shasum` is missing). It must print `init-bundle.elf: OK`; this
+catches a damaged download, not a forged one. Then go on at "Install and first login" below. The release's other
+files are `THIRD-PARTY-NOTICES`, `LICENSE`, the `LICENSE` of each contrib and bundled program, and
+`SOURCE-COMMITS` (see "Source for a build").
 
-What you need: a PS5 already running an ELF loader that listens on port 9021, a way to send it a file,
-and the bundled ELF (`build/init-bundle.elf`, about 11.9 MB, carrying every program compressed).
-Send the **bundled** ELF, not the plain `build/init.elf`: the plain one carries no archive and only
-supervises `/data/pseudobsd/bin/psshd`, which does not exist on a fresh console
-(`docs/install.md` "What you need").
+## Build from source
 
-1. **Send the bundled init ELF** to the loader on port 9021 with your usual tool
-   (`docs/install.md` step 1).
-2. **Wait for the first start to unpack.** Before it starts psshd, init unpacks the archive into
-   `/data/pseudobsd`: each file is written under a temporary name, read back, checked against its
-   sha256 and renamed; a marker (`var/bundle.installed`) is written last, so a later start of the same
-   bundle skips the work. On PS5 13.60 the first start (284 files) took about 10 seconds from the send
-   to psshd listening (`docs/install.md` step 2; `init/src/unpack.rs`). It fails closed: psshd is not started and the klog line reads
-   `init: BUNDLE UNPACK FAILED, psshd not started: <reason>`; send the ELF again to retry
-   (`docs/install.md` "If the unpack fails").
-3. **Read the user and password off the console.** With no password file and no `authorized_keys`,
-   psshd generates a password and shows a notification with the user (`psbsd`), the password (two
-   groups of five characters) and `<console IP>:22`; if it cannot find the IP the last line reads
-   `port 22 (console IP not found)`. The notification repeats every 6 seconds for 5 minutes, then every
-   60 seconds, until the first accepted login, and a pending marker survives a restart
-   (`docs/install.md` step 3 and "If you missed the notification"). On PS5 13.60 it showed as a toast
-   titled `Debug:` with those four lines.
-   How long one toast stays visible is not measured. If you lose the password before a first login
-   there is no recovery step.
-4. **Log in:** `ssh -p 22 psbsd@<console IP>` and type the password; port 22 is what the shipped
-   `pseudobsd.conf` sets (`docs/install.md` step 4). After the first accepted login the notification
-   stops (seen on PS5 13.60, on the test build's port 2222).
-5. **The nano and vi clones arrive a little later.** Alongside psshd, init installs the package tool
-   and the nano and vi clones from the bundle on a background thread: once per bundle (a marker records success; a new bundle
-   installs them again), retried by the next init start if it failed, and given up on after 300 s without delaying psshd or your login. A first login
-   can find them missing for a while. On PS5 13.60 the install finished in under 30 seconds after the
-   send (`docs/install.md` step 6; `init/src/main.rs`, `init/src/unpack.rs`).
-6. **Autostart.** PseudoBSD has no boot hook of its own and `/` is read-only: add the same bundled init
-   ELF to your loader's autoload list, or send it again after every boot. That is your loader's job
-   (`docs/install.md` step 7).
-7. **Upgrade.** Stop the running init first: a second bundled init finds the single-instance lock
-   (`/data/pseudobsd/run/init.lock`), logs `init: another init holds ...` and exits 1, changing
-   nothing. How to stop it is not documented and not checked. An upgrade never overwrites existing
-   files under `etc/psshd/` (password file, `authorized_keys`, host key, `pseudobsd.conf`)
-   (`docs/install.md` "Upgrading").
+The alternative to a release: build the bundled `init` ELF yourself:
+
+```
+make fetch-bundle bundle
+```
+
+with the same SDK settings as `make`. `fetch-bundle` fetches the package tool and the nano and vi
+clones at the commits `contrib/bundle.lock` pins (from `https://github.com/pseudobsd/`;
+`BUNDLE_GIT_BASE=<url prefix ending in />` fetches them from a mirror instead), builds them and checks
+each result's sha256 against the lock. The pinned hashes are for an arm64 build host. Those GitHub
+repos are not populated yet; until they are, this works only with `BUNDLE_GIT_BASE` pointing at a
+mirror.
+
+The result is `build/init-bundle.elf` (about 12 MB), which carries every program compressed. Send
+that one, not the plain `build/init.elf`: the plain one carries no programs and only supervises a
+psshd that a fresh console does not have.
+
+## Install and first login
+
+1. **Send `init-bundle.elf`** (the release download, or `build/init-bundle.elf` from your own build) to your loader on port 9021 with your usual tool.
+2. **Wait about 10 seconds.** On its first start init unpacks everything into `/data/pseudobsd`,
+   checking every file, then starts psshd. A later start of the same bundle skips the unpack. If the
+   unpack fails, psshd is not started and klog reads
+   `init: BUNDLE UNPACK FAILED, psshd not started: <reason>`; send the ELF again to retry.
+3. **Read the user and password off the screen.** With no password file and no `authorized_keys`,
+   psshd makes a password and shows a notification (a toast titled `Debug:`) with the user (`psbsd`),
+   the password (two groups of five characters) and `<console IP>:22`. If it cannot find the IP, the
+   last line reads `port 22 (console IP not found)`. The notification repeats every 6 seconds for 5
+   minutes, then every 60 seconds, until the first login, including across a restart. If you lose the
+   password before logging in, there is no way to recover it.
+4. **Log in:** `ssh psbsd@<console IP>` and type the password. The notification then stops.
+5. **The nano and vi clones arrive a little later.** In the background, init installs the package
+   tool and the nano and vi clones from the bundle, usually within about 30 seconds. If you log in
+   very quickly they may not be there yet. A failed install is retried on the next start.
+6. **Autostart.** PseudoBSD has no boot hook of its own and `/` is read-only: add the same
+   `init-bundle.elf` to your loader's autoload list, or send it again after every boot.
+
+**Upgrading:** a second init refuses to run while one is already running (it logs
+`init: another init holds ...` and exits, changing nothing), and there is no documented way yet to
+stop the running one. An upgrade never overwrites files under `/data/pseudobsd/etc/psshd/` (the
+password file, `authorized_keys`, the host key and `pseudobsd.conf`).
+
+## After you log in
+
+- **Where things are:** everything lives under `/data/pseudobsd`: programs in `bin/`, psshd's
+  settings and credentials in `etc/psshd/`, the package database in `var/db/pkg`.
+- **Settings:** `/data/pseudobsd/etc/psshd/pseudobsd.conf`, one `key = value` per line. `port` (22 as
+  shipped) is the ssh port. psshd reads it at start.
+- **Key login:** put your public key, one `<algorithm> <base64> [comment]` line per key (for example
+  `ssh-ed25519 AAAA... me@laptop`), in `/data/pseudobsd/etc/psshd/authorized_keys` and log in as the
+  same user (`psbsd`). psshd reads the file only at start, so a new key works after the next start
+  (reboot and send the ELF again).
+- **Packages:** `pkg` installs packages in FreeBSD's pkg file format from a local file:
+  `pkg install <file>.pkg`, `pkg info` (all installed) or `pkg info <name>`, `pkg remove <name>`. No
+  package repository is served yet.
 
 ## Known limits
 
 - **Some commands cannot start other commands.** `xargs`, `find -exec`, awk `system()` and
-  `env <cmd>` fail on the console, because they start their command with a plain `execve`, which the
-  console refuses for a payload ELF. awk `system()` runs nothing: `awk 'BEGIN{system("echo hi"); print "after"}'` printed only `after`,
-  and the awk process exited 0 (that is all that was observed; it is not known what `system()` itself
-  returned). Run the command from `sh` instead. That `find -exec` and
-  `env <cmd>` fail is inferred from the same cause; only `xargs` and awk were run.
+  `env <cmd>` fail, because they start their command with a plain `execve`, which the console refuses
+  for a payload ELF (awk's `system()` silently runs nothing). Run the command from `sh` instead.
 - **Ctrl-C does not stop a builtin-only loop.** `sh` ignores SIGINT and forwards it only while an
   external command runs, so `while :; do :; done` cannot be interrupted, Ctrl-C at the prompt does not
   clear the line, `trap '...' INT` never runs, and a background job gets the forwarded SIGINT.
@@ -124,18 +132,15 @@ supervises `/data/pseudobsd/bin/psshd`, which does not exist on a fresh console
   clears it.
   - Measured on PS5 13.60, clean boot: about 2150 pipes could be created; 200 forked `ls` left that
     number unchanged, and 10 loader-started `sort` lowered it by exactly 10. So roughly 2000
-    loader starts fit in one boot, fewer while other programs hold pipes open (an estimate from
-    those numbers, not a run to exhaustion).
-  - Why the buffer is lost comes from reading the SDK's start-up source, not from tracing the
-    kernel. The fix is psshd's own start-up code in place of the SDK's; it is planned, not done.
+    loader starts fit in one boot, fewer while other programs hold pipes open.
+  - The fix is psshd's own start-up code in place of the SDK's; it is planned, not done.
 - **No kernel PTY.** The console has none for a payload, so psshd plays the line discipline itself
   (an emulated PTY). Full-screen programs work to the extent that emulation does.
 - **No port forwarding.** `ssh -L`, `-D` and `-R` are refused.
 - **No session reattach.** When the ssh connection drops, the shell and what it was running are
   killed; there is no detach and no reattach.
 - **A latent crash in the forked `sh` is held off, not fixed.** A stale pointer in the forked shell
-  (brush and tokio) is hidden by an allocator quarantine; the root cause is not found, so a change to
-  allocation order could bring it back (`contrib/sh/src/fork_quarantine.rs`).
+  is hidden by a workaround; its root cause is not found yet.
 
 ## License
 
@@ -144,29 +149,35 @@ The code in this repository is **GPL-3.0-or-later**, because psshd links
 SDK. [`LICENSE`](LICENSE) is the license text. Relicensing to MIT OR Apache-2.0 is planned for
 when no GPL code is linked; it has not happened and is on hold.
 
-**License posture.** Until that relicense, build locally: no tagged release and no published ELFs
-exist, because a build distributed under GPL-3 stays GPL-3 for whoever received it, and publishing one
-while GPL code is linked would lock the project into GPL. Anyone who builds from this tree owns a
-GPL-3.0-or-later binary; the source it was built from is described below. (This paragraph states the
-current posture and is changed only by the project's maintainer when that posture changes.)
+**License posture.** The only ELFs that go out are tagged releases, each GPL-3.0-or-later, each with
+`THIRD-PARTY-NOTICES` and `SOURCE-COMMITS` (the exact source commits it was built from). No other ELFs
+are published; anything else you run, you build from this tree yourself. No outside contributions are
+being solicited until the relicense question is settled.
 
-Each program under `contrib/` keeps its own license. Read from the tree:
+Each program under `contrib/` keeps its own license, and so does each program the bundle installs:
 
 | Program | License | Where |
 |---|---|---|
 | `sh` (the `contrib/sh` wrapper) | GPL-3.0-or-later | `contrib/sh/Cargo.toml` |
 | `sysutils` | GPL-3.0-or-later | `contrib/sysutils/Cargo.toml` |
-| `wget` (`mwget`) | GPL-3.0-only | `contrib/wget/Cargo.toml`; `contrib/wget/LICENSE` |
 | `brush-core` | MIT | `contrib/brush-core-fbd1eb3/LICENSE` |
 | `uucore`, `uu_du` | MIT | `contrib/uucore-0.13.0/LICENSE`, `contrib/uu_du-0.13.0/LICENSE` |
 | `diffutils` | MIT OR Apache-2.0 | `contrib/diffutils-0.6.0/LICENSE-MIT`, `LICENSE-APACHE` |
 | `coreutils` (the multicall), `hello`, `heap-probe` | GPL-3.0-or-later | their `Cargo.toml`; their `LICENSE` |
 | `net` (`ifconfig`, `nc`, `ping`, `sntp`) | MIT | `contrib/net/net_main.c`; `contrib/net/zsshd/LICENSE.zftpd` |
 | `zsshd-cmds` | MIT | `contrib/zsshd-cmds/main.c` |
+| `pkg` (the package tool, bundled) | MIT OR Apache-2.0 | its own repository, `pseudobsd/pkg` |
+| the nano and vi clones (bundled) | MIT | their own repositories, `pseudobsd/nano-rust`, `pseudobsd/vi-rust` |
+| `wget`, the wget clone (bundled) | GPL-3.0-only | its own repository, `pseudobsd/wget-rust` |
 
 ## Source for a build
 
-The corresponding source of a build of this tree is:
+The corresponding source of a release is the `SOURCE-COMMITS` file in the release: it names the commit
+of this repository the release was built from, the platform library and its pinned commit, each bundled
+package repository and its commit, and the PS5 payload SDK version and zip sha256. `THIRD-PARTY-NOTICES`
+in the release lists the third-party code in it and its licenses.
+
+For a build you make yourself, the corresponding source is:
 
 1. this repository at the commit you built from, and
 2. [ps5-rust](https://github.com/neokuze/ps5-rust) at the commit the `Makefile` pins

@@ -1,8 +1,8 @@
 name: release
 # Full PS5 cross-build: fetch the SDK (sha256-pinned), stage ps5-rust at
 # the pinned commit, run `make` and assert the output ELF is under 2.5 MiB.
-# No release upload: CLAUDE.md "Current license phase" rules out publishing
-# ELFs while psshd is GPL-3. The build runs on every push so regressions
+# No release upload here: ELFs go out only as tagged GPL-3 releases cut through
+# docs/planning/path-release.md (CLAUDE.md "Current license phase"). The build runs on every push so regressions
 # in the cross-build are caught in CI, not at console-deploy time.
 # Docs-only pushes start no run (2026-12-15: three ~10 min runs per
 # status-line push held other repos' CI on the shared runners). The list is

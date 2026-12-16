@@ -21,7 +21,7 @@
 
 # psshd, init, sh and the multicalls; zsshd-cmds is built by `make zsshd-cmds`, not plain `make`;
 # pty-accept is the #143 emulated-PTY self-test program (tools/user-session-cmds.d/143.txt).
-PSEUDOBSD_BINS="psshd init sh coreutils net sysutils zsshd-cmds pty-accept mwget"
+PSEUDOBSD_BINS="psshd init sh coreutils net sysutils zsshd-cmds pty-accept"
 
 pseudobsd_alias_line() { printf '#!pseudobsd-multicall %s\n' "$1"; }
 

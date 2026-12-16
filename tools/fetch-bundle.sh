@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# tools/fetch-bundle.sh -- put the pinned pkg, nano and vi builds (contrib/bundle.lock) into
+# tools/fetch-bundle.sh -- put the pinned pkg, nano, vi and wget builds (contrib/bundle.lock) into
 # build/bundle/ and refuse any whose sha256 or size differs from the lock (#257.7).
 #
 # Usage (normally through `make fetch-bundle PS5_PAYLOAD_SDK=...`, with .CONFIG.md's PS5 build

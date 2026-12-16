@@ -3,9 +3,9 @@
 # Read by tools/fetch-bundle.sh (`make fetch-bundle`), which puts each artifact into
 # build/bundle/ and refuses any whose sha256 or size differs from its line here.
 #
-# None of the three upstreams publishes a build (no Gitea release, no tag, no CI that uploads
-# one, 2026-12-14; package ELFs are not published while psshd is GPL-3,
-# tools/package-kit/README.md), so the pin is the source: fetch-bundle.sh clones each repo at
+# None of the four upstreams publishes a build (no Gitea release, no tag, no CI that uploads
+# one, 2026-12-14; package ELFs are published only inside a tagged GPL-3
+# release bundle, tools/package-kit/README.md), so the pin is the source: fetch-bundle.sh clones each repo at
 # its commit (outside this checkout) and runs that repo's own build, `make PS5=1 all package`
 # through psshd's package kit (the repo's psshd submodule pins the runtime), then checks the
 # outputs against the sha256s below. Record: docs/records/installer-257.md "257.7".
@@ -29,6 +29,7 @@ host-arch arm64
 repo pkg       https://github.com/pseudobsd/pkg.git       8fdabd311bd08913b9f6338572a90aa59387d684
 repo nano-rust https://github.com/pseudobsd/nano-rust.git d69d51c5fe5b1ee35598eeadaf27a220bced0733
 repo vi-rust   https://github.com/pseudobsd/vi-rust.git   fa700a923d0fce4fa0ca3cae567f9eb6d455387d
+repo wget-rust https://github.com/pseudobsd/wget-rust.git 971fc6b1e23b5021a25b7333e3baf6a99b40d587
 
 # pkg: the bare ELF (init runs it to install the packages, 257.10) and pkg's own package
 # (bin/pkg alias and etc/commands.d/pkg, so pkg can register itself the way FreeBSD's
@@ -37,3 +38,4 @@ artifact pkg       build/pseudobsd-pkg.elf               692176 8ed06f4b3e949bf8
 artifact pkg       build/pkg-ps5/pseudobsd-pkg-0.2.0.pkg 429688 afa43fa12f323ab84ab982baa625be266f6f378003ec746897ff5579c6346571
 artifact nano-rust build/pkg-ps5/nano-rust-0.2.7.pkg     969687 6b3dac55f824ee71c2b45ef4fa34fe3e890071887249fe75495b586c0cde30f1
 artifact vi-rust   build/pkg-ps5/vi-rust-0.0.7.pkg       479929 780f6970d088533db076e68b8aed60044d005a22b6542916c0781e6ba3b3e7d4
+artifact wget-rust build/pkg-ps5/wget-rust-1.2.0.pkg 1880224 c95d7b1867dcd8bc9551f4c3bc45ac5ef11dd6008d14ff1fe5f9f2af3b6b20cb

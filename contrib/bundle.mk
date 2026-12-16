@@ -7,8 +7,8 @@
 
 .PHONY: fetch-bundle bundle
 
-# ITEM-257 #257.7: the pinned pkg, nano and vi builds (contrib/bundle.lock) into build/bundle/, each
-# checked against its sha256; a mismatch fails the target. Not in `all`: it clones and builds three
+# ITEM-257 #257.7: the pinned pkg, nano, vi and wget builds (contrib/bundle.lock) into build/bundle/, each
+# checked against its sha256; a mismatch fails the target. Not in `all`: it clones and builds four
 # other repos (tools/fetch-bundle.sh has how and its exit codes).
 # BUNDLE_GIT_BASE=<url prefix>: git fetches every https://github.com/pseudobsd/ URL (the lock's
 # repos and the packages' psshd submodule) from that prefix instead (a git `insteadOf` rewrite, passed
@@ -21,7 +21,7 @@ fetch-bundle:
 # ITEM-257 #257.8: the bundled init -- init built with its `bundle` feature, embedding one
 # compressed archive of the whole install (tools/make-bundle.sh: the ELFs and alias files the
 # operator install puts in, from tools/pseudobsd-files-lib.sh, the command table, etc/profile,
-# pseudobsd.conf, and fetch-bundle's pkg, nano and vi checked against contrib/bundle.lock). Its own
+# pseudobsd.conf, and fetch-bundle's pkg, nano, vi and wget checked against contrib/bundle.lock). Its own
 # target, not in `all`: build/init.elf, what the operator install uploads, stays the plain init.
 # Works with any FEATURES (FEATURES=psshd/test-prefix for a test-prefix bundle); the archive then
 # holds that build's ELFs and build/profile.

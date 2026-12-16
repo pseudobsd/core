@@ -25,7 +25,7 @@ path = "src/main.rs"
 # rooted `ps5-sys.workspace = true` path-dep) resolve against this
 # Cargo.toml. Mirrors zsshd's tools/rust-rfork-probe/Cargo.toml shape.
 [workspace]
-members = ["tools/spawn-accept", "tools/fork-probe", "tools/syscall-probe", "tools/dynlib-probe", "tools/pty-accept", "tools/big-payload-probe", "contrib/hello", "contrib/coreutils", "contrib/heap-probe", "contrib/sh", "contrib/sysutils", "contrib/wget", "init"]
+members = ["tools/spawn-accept", "tools/fork-probe", "tools/syscall-probe", "tools/dynlib-probe", "tools/pty-accept", "tools/big-payload-probe", "contrib/hello", "contrib/coreutils", "contrib/heap-probe", "contrib/sh", "contrib/sysutils", "init"]
 
 [workspace.package]
 version = "0.0.0"

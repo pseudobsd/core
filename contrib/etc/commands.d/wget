@@ -1,7 +1,0 @@
-command=wget
-implementation=mwget
-version=1.2.0
-upstream=https://github.com/rayylee/mwget
-license=GPL-3.0-only
-coverage=not measured
-gaps=not measured

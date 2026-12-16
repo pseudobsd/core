@@ -3,7 +3,7 @@
 # (#204.6; docs/adding-commands.md "Command names and implementations" (b), (e), (f)).
 #
 # The table is contrib/etc/commands.d/<cmd>, one key=value file per command. The commands are every
-# applet of coreutils, sysutils, zsshd-cmds and net, plus `sh` and `wget` (the one ELF mwget; not
+# applet of coreutils, sysutils, zsshd-cmds and net, plus `sh` (not
 # psshd or init: daemons). The
 # applet names are read from the source the way tools/pseudobsd-install.sh applet_names reads them:
 #   coreutils   contrib/coreutils/src/applets.rs   APPLETS
@@ -61,7 +61,6 @@ pairs=$(
   printf '%s\n' "$zc" | sed 's/^/zsshd-cmds /'
   printf '%s\n' "$nt" | sed 's/^/net /'
   echo "sh sh"
-  echo "mwget wget"   # contrib/wget: one ELF (mwget) behind the command wget (#202)
 )
 
 bad=0
