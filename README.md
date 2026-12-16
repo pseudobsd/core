@@ -54,7 +54,7 @@ notification was not seen on screen. Where a detail is not checked on the consol
 
 No ELFs are published (see License posture), so you build the bundled `init` ELF yourself:
 `make fetch-bundle bundle`, with the same SDK settings as `make` and `zstd` on your PATH.
-`fetch-bundle` clones the package tool, nano and vi at the commits `contrib/bundle.lock` pins (from
+`fetch-bundle` fetches the package tool and the nano and vi clones at the commits `contrib/bundle.lock` pins (from
 `https://github.com/pseudobsd/`; `BUNDLE_GIT_BASE=<url prefix ending in />` fetches them from a
 mirror instead), builds them and checks each result's sha256 against the lock (an arm64 host: the
 hashes hold for one host architecture). `bundle` then writes `build/init-bundle.elf`. Those GitHub
@@ -87,8 +87,8 @@ supervises `/data/pseudobsd/bin/psshd`, which does not exist on a fresh console
 4. **Log in:** `ssh -p 22 psbsd@<console IP>` and type the password; port 22 is what the shipped
    `pseudobsd.conf` sets (`docs/install.md` step 4). After the first accepted login the notification
    stops (seen on PS5 13.60, on the test build's port 2222).
-5. **nano and vi arrive a little later.** Alongside psshd, init installs the package tool, nano and
-   vi from the bundle on a background thread: once per bundle (a marker records success; a new bundle
+5. **The nano and vi clones arrive a little later.** Alongside psshd, init installs the package tool
+   and the nano and vi clones from the bundle on a background thread: once per bundle (a marker records success; a new bundle
    installs them again), retried by the next init start if it failed, and given up on after 300 s without delaying psshd or your login. A first login
    can find them missing for a while. On PS5 13.60 the install finished in under 30 seconds after the
    send (`docs/install.md` step 6; `init/src/main.rs`, `init/src/unpack.rs`).
@@ -112,9 +112,22 @@ supervises `/data/pseudobsd/bin/psshd`, which does not exist on a fresh console
 - **Ctrl-C does not stop a builtin-only loop.** `sh` ignores SIGINT and forwards it only while an
   external command runs, so `while :; do :; done` cannot be interrupted, Ctrl-C at the prompt does not
   clear the line, `trap '...' INT` never runs, and a background job gets the forwarded SIGINT.
-- **Third-party programs leak 16 KiB of kernel pipe space per start.** Programs outside the fork
-  server's fork set (third-party ELFs, and `sort`, `env` and `tail`) are started by the loader, and
-  each start leaks one 16 KiB pipe buffer until the console is rebooted.
+- **Third-party programs leak 16 KiB of kernel pipe space per start.** psshd starts a command one
+  of two ways. Its own common commands (`ls`, `cat`, `cp`, `mv`, `rm` and the rest of the fork set)
+  are forked inside an already-running process and cost nothing. Everything else (any third-party
+  ELF, and `sort`, `env` and `tail`) is started as a new payload by psshd's loader, and every
+  payload built with the PS5 payload SDK runs the SDK's start-up code. That code gets kernel memory
+  access by taking over one pipe the loader hands it and pointing the pipe's buffer at kernel
+  memory; the pipe's original 16 KiB buffer is then referenced by nothing, so the kernel never
+  frees it. The space is global and fixed at boot: when it runs out, every new pipe fails, and psshd
+  reports `pipe space exhausted (ENOMEM on ...)` when it cannot start a command. A reboot
+  clears it.
+  - Measured on PS5 13.60, clean boot: about 2150 pipes could be created; 200 forked `ls` left that
+    number unchanged, and 10 loader-started `sort` lowered it by exactly 10. So roughly 2000
+    loader starts fit in one boot, fewer while other programs hold pipes open (an estimate from
+    those numbers, not a run to exhaustion).
+  - Why the buffer is lost comes from reading the SDK's start-up source, not from tracing the
+    kernel. The fix is psshd's own start-up code in place of the SDK's; it is planned, not done.
 - **No kernel PTY.** The console has none for a payload, so psshd plays the line discipline itself
   (an emulated PTY). Full-screen programs work to the extent that emulation does.
 - **No port forwarding.** `ssh -L`, `-D` and `-R` are refused.
