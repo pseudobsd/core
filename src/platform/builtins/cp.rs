@@ -297,7 +297,16 @@ mod tests {
         assert!(out.is_empty());
         assert!(std::fs::read(&b).unwrap() == data);
         let mode = std::fs::metadata(&b).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o640);
+        // cp creates the copy with the source mode less the umask (POSIX cp without -p). Read
+        // the umask from a probe file, not umask(2): it is process-wide and tests run in
+        // threads. Under umask 077 (the macos-host CI runner) the copy is 0600.
+        let probe = d.join("umask-probe");
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new().write(true).create_new(true).mode(0o777).open(&probe).unwrap();
+        }
+        let allowed = std::fs::metadata(&probe).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o640 & allowed);
         // Copy back over a longer file: truncated, still identical.
         let c = d.join("c");
         std::fs::write(&c, vec![7u8; CP_BUF * 5]).unwrap();

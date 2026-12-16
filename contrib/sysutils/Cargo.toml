@@ -6,7 +6,7 @@
 #
 # GPL-3.0-or-later while it links psshd's platform code (the vendored GPL-3 PS5
 # runtime), as init does; it relicenses with the Licensing items (#113-#125). It
-# reaches ps5-rust only through `psshd::platform`, so this manifest names no
+# reaches the PS5 runtime only through `psshd::platform`, so this manifest names no
 # vendor path. It starts no children: the one place `libSceSystemService` may be
 # dlopen'd (reboot/rest), never linked into sh or coreutils.
 

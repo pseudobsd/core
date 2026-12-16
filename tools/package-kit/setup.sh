@@ -18,14 +18,14 @@
 # What it does, idempotently:
 #   1. `git submodule update --init` for the submodule at $PSSHD (default
 #      psshd), so a checkout whose submodule moved is brought to the pin.
-#   2. Links psshd's vendor/ (the ps5-rust clone, gitignored in psshd) from a
+#   2. Links psshd's vendor/ (the PS5 runtime clone, gitignored in psshd) from a
 #      checkout that already has it at the submodule's PS5_RUST_REV, so a new
-#      worktree does not clone ps5-rust again. Sources, first match wins:
+#      worktree does not clone the PS5 runtime again. Sources, first match wins:
 #      $PSSHD_VENDOR (a vendor/ dir), then the package's main checkout's
 #      $PSSHD/vendor when this is a linked worktree. Never links a vendor/ at
 #      another rev (`make -C psshd vendor` would check out a different commit
 #      inside the shared copy). With no source it runs `make -C psshd vendor`,
-#      which clones ps5-rust (network, once): a host build needs it too. A dangling
+#      which clones the PS5 runtime (network, once): a host build needs it too. A dangling
 #      vendor/ symlink is removed first.
 set -eu
 
@@ -63,12 +63,12 @@ fi
 if [ -n "$cand" ] && [ -f "$cand/ps5-rust/.rev-$rev" ]; then
   cand=$(cd "$cand" && pwd)
   ln -s "$cand" "$psshd/vendor"
-  echo "package-kit setup: linked $sub/vendor -> $cand (ps5-rust $rev)"
+  echo "package-kit setup: linked $sub/vendor -> $cand (PS5 runtime $rev)"
 else
   # Clone it now, not at the first PS5 make: cargo reads every path
   # dependency's manifest for every target, so even a plain host build of the
-  # package fails without psshd/vendor/ps5-rust (the vendor recipe itself
+  # package fails without the PS5 runtime in psshd/vendor/ (the vendor recipe itself
   # needs no SDK; psshd's Makefile only insists the variable is set).
-  echo "package-kit setup: no vendor/ at ps5-rust $rev to link; cloning it"
+  echo "package-kit setup: no vendor/ at PS5 runtime $rev to link; cloning it"
   make -C "$psshd" vendor PS5_PAYLOAD_SDK="${PS5_PAYLOAD_SDK:-unused-by-vendor}"
 fi

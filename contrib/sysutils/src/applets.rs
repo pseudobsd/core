@@ -13,8 +13,8 @@
 //! safe here because sysutils starts no children: the process that
 //! `dlopen`s `libSceSystemService` has no later child to freeze
 //! (CLAUDE.md "PS5 SDK rules"); the library is never linked. `clear` writes
-//! zsshd's `cmd_clear` sequence. Everything that needs ps5-rust stays behind
-//! `crate::platform` (the ps5-rust boundary).
+//! zsshd's `cmd_clear` sequence. Everything that needs the PS5 runtime stays
+//! behind `crate::platform` (the platform module boundary, src/platform/).
 //!
 //! `tools/pseudobsd-install.sh` reads `APPLETS` with sed: keep one
 //! `"name",` per line between `pub const APPLETS` and `];`.

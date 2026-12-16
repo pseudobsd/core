@@ -37,7 +37,7 @@
 #   build/$(PKG_BIN).elf
 #   check-sdk-stubs  psshd/tools/check-sdk-stubs.sh (the ITEM-092 gate, permanent)
 #   inventory        the #113.2 symbol list and the #125 license list (inventory.sh)
-#   psshd-vendor     `make -C psshd vendor` (stage ps5-rust at psshd's pin)
+#   psshd-vendor     `make -C psshd vendor` (stage the PS5 runtime at psshd's pin)
 #   clean
 #
 # What the kit carries so a package never copies it: psshd's nightly (read from

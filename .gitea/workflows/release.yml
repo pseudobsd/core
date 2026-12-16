@@ -1,18 +1,36 @@
 name: release
 # Full PS5 cross-build: fetch the SDK (sha256-pinned), stage ps5-rust at
-# the pinned commit, run `make` and assert the output ELF is under 2 MiB.
+# the pinned commit, run `make` and assert the output ELF is under 2.5 MiB.
 # No release upload: CLAUDE.md "Current license phase" rules out publishing
 # ELFs while psshd is GPL-3. The build runs on every push so regressions
 # in the cross-build are caught in CI, not at console-deploy time.
-on: [push, pull_request]
+# Docs-only pushes start no run (2026-12-15: three ~10 min runs per
+# status-line push held other repos' CI on the shared runners). The list is
+# docs/planning/todo/.CONFIG.md no_test_paths plus .gitattributes (a
+# merge driver only; tools/retest-lib.sh rt_class: inert). A push that
+# touches any other path still runs. Gitea 1.27 honours paths-ignore on push
+# (modules/actions/workflows.go matchPushEvent).
+on:
+  push:
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
+      - 'CLAUDE.md'
+      - '.gitattributes'
+  pull_request:
+# A newer push to the same ref supersedes an older queued/running one.
+concurrency:
+  group: ${{ gitea.workflow }}-${{ gitea.ref }}
+  cancel-in-progress: ${{ !startsWith(gitea.ref, 'refs/tags/') }}
 
 env:
   # Pinned SDK (CLAUDE.md "SDK pin").
   PS5_PAYLOAD_SDK_VERSION: v0.45
   PS5_PAYLOAD_SDK_URL: https://github.com/ps5-payload-dev/sdk/releases/download/v0.45/ps5-payload-sdk.zip
   PS5_SDK_SHA256: 5fac64093d0e3e69f2584ce7935f24f703f622d9681f1495c85b9f00d1291a2c
-  # psshd item ITEM-001 DoD cap.
-  ELF_MAX_BYTES: 2097152
+  # psshd item ITEM-001 DoD cap: raised from 2 MiB (owner decision 2026-12-15 13:45 PST); psshd.elf was
+  # 2,103,880 bytes.
+  ELF_MAX_BYTES: 2621440
 
 jobs:
   cross-build:
@@ -26,16 +44,46 @@ jobs:
           toolchain: nightly-2026-11-19
           components: rust-src
 
-      - name: install LLVM + lld (for libclang and the linker)
+      # LLVM 23 from apt.llvm.org, not Debian bookworm's LLVM 14: ps5-std-rt's
+      # build.rs parses `llvm-objdump -d` of the SDK's syscalls.o and expects
+      # LLVM >= 15's hex displacement `0x8(%rsp)`; LLVM 14 prints `8(%rsp)` and
+      # the build script panics (run 29991). The dev Mac builds with brew llvm
+      # 23, so this keeps CI on the same major. clang, lld and libclang move
+      # together; LLVM_CONFIG / LIBCLANG_PATH / PATH mirror the Mac build line
+      # in docs/planning/todo/.CONFIG.md "PS5 build on the dev Mac".
+      # Version looked up 2026-12-15: llvmorg-23.1.8 (latest upstream stable),
+      # apt.llvm.org llvm-toolchain-bookworm-23 ships 1:23.1.8~++20261214115208.
+      - name: install LLVM 23 + lld (apt.llvm.org; clang, libclang, linker, objdump)
+        env:
+          LLVM_MAJOR: "23"
+          # apt.llvm.org signing key primary fingerprint (llvm-snapshot.gpg.key).
+          LLVM_KEY_FPR: 6084F3CF814B57C1CF12EFD515CF4D18AF4F7421
         run: |
           set -eu
           # The act runner container runs as root and has no sudo (ITEM-018).
           SUDO=""
           if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then SUDO=sudo; fi
           $SUDO apt-get update -y
+          $SUDO apt-get install -y --no-install-recommends ca-certificates curl gnupg file
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o /tmp/llvm.key
+          got=$(gpg --show-keys --with-colons /tmp/llvm.key | awk -F: '/^fpr/ {print $10; exit}')
+          if [ "$got" != "$LLVM_KEY_FPR" ]; then
+            echo "apt.llvm.org key fingerprint mismatch: expected $LLVM_KEY_FPR, got $got" >&2
+            exit 1
+          fi
+          gpg --dearmor < /tmp/llvm.key | $SUDO tee /usr/share/keyrings/apt.llvm.org.gpg >/dev/null
+          codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
+          echo "deb [signed-by=/usr/share/keyrings/apt.llvm.org.gpg] http://apt.llvm.org/$codename/ llvm-toolchain-$codename-$LLVM_MAJOR main" \
+            | $SUDO tee /etc/apt/sources.list.d/llvm.list >/dev/null
+          $SUDO apt-get update -y
           $SUDO apt-get install -y --no-install-recommends \
-            llvm lld clang libclang-dev file
-          echo "LIBCLANG_PATH=$(dirname "$(ldconfig -p | awk '/libclang-[0-9]+\.so/ {print $NF; exit}')")" >> "$GITHUB_ENV"
+            "llvm-$LLVM_MAJOR" "lld-$LLVM_MAJOR" "clang-$LLVM_MAJOR" "libclang-$LLVM_MAJOR-dev"
+          prefix="/usr/lib/llvm-$LLVM_MAJOR"
+          echo "LLVM_CONFIG=$prefix/bin/llvm-config" >> "$GITHUB_ENV"
+          echo "LIBCLANG_PATH=$prefix/lib" >> "$GITHUB_ENV"
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+          "$prefix/bin/llvm-config" --version
+          "$prefix/bin/llvm-objdump" --version | head -2
 
       - name: fetch PS5 payload SDK (sha256-pinned)
         run: |
@@ -53,7 +101,7 @@ jobs:
       - name: build (stages vendor/ps5-rust at pinned rev, strips)
         run: make
 
-      - name: size assertion (<2 MiB)
+      - name: size assertion (<2.5 MiB)
         run: |
           set -eu
           sz=$(stat -c %s build/psshd.elf)

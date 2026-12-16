@@ -1653,37 +1653,64 @@ mod tests {
         assert_eq!(output_limit("cat;", &["/dev/klog"]), capped);
     }
 
-    // A writer that sends one byte every 20 ms for `ms`, then closes.
-    fn slow_writer(w: c_int, ms: u64) -> std::thread::JoinHandle<()> {
+    // A writer that sends one byte every 20 ms until `capped` is set, then
+    // `after` more bytes (still 20 ms apart), then closes; returns how many
+    // bytes it wrote in all.
+    fn slow_writer(
+        w: c_int,
+        capped: std::sync::Arc<AtomicBool>,
+        after: usize,
+    ) -> std::thread::JoinHandle<usize> {
         std::thread::spawn(move || {
-            let end = Instant::now() + Duration::from_millis(ms);
-            while Instant::now() < end {
-                unsafe { libc::write(w, b"k".as_ptr() as *const c_void, 1) };
+            let mut sent = 0usize;
+            let mut left = after;
+            // bounded (10 s), so a failed assert before `capped` is set
+            // cannot leave this thread looping
+            for _ in 0..500 {
+                if left == 0 {
+                    break;
+                }
+                // read the flag BEFORE the write: a byte counted in `after`
+                // was written once the capped pump had returned
+                let past_cap = capped.load(Ordering::SeqCst);
+                if unsafe { libc::write(w, b"k".as_ptr() as *const c_void, 1) } == 1 {
+                    sent += 1;
+                }
+                if past_cap {
+                    left -= 1;
+                }
                 std::thread::sleep(Duration::from_millis(20));
             }
             unsafe { libc::close(w) };
+            sent
         })
     }
 
     // ITEM-160: UntilStopped reads a source past where Capped gives up,
-    // through to EOF.
+    // through to EOF. Counted against what the writer really wrote, not
+    // against wall time: on a loaded CI host (2026-12-15, mba-m1-2020-host)
+    // the old 400 ms writer got only 8 bytes out, so "more after the cap
+    // than before it" failed for no code reason.
     #[test]
     fn pump_until_stopped_reads_past_the_cap() {
         let (r, w) = pipe();
-        let t = slow_writer(w, 400);
+        let capped = std::sync::Arc::new(AtomicBool::new(false));
+        let t = slow_writer(w, capped.clone(), 5);
         let (how, n) = pump(
             r,
             OutputLimit::Capped(Duration::from_millis(100)),
             &mut |_| true,
             &|| false,
         );
+        capped.store(true, Ordering::SeqCst);
         assert_eq!(how, Pumped::Deadline);
         let early = n;
         let (how, n) = pump(r, OutputLimit::UntilStopped, &mut |_| true, &|| false);
-        t.join().unwrap();
+        let sent = t.join().unwrap();
         unsafe { libc::close(r) };
         assert_eq!(how, Pumped::Eof);
-        assert!(n > early, "capped {} bytes, uncapped then {} more", early, n);
+        assert!(n >= 5, "capped {} bytes, uncapped then only {} more", early, n);
+        assert_eq!(early + n, sent, "every byte written is read by one of the two pumps");
     }
 
     // ITEM-160: a silent, never-ending source stops promptly once `stop`

@@ -779,7 +779,7 @@ fn send_once(
     msg.msg_iovlen = iov.len() as _;
     if cspace > 0 {
         msg.msg_control = cbuf.as_mut_ptr() as *mut std::ffi::c_void;
-        msg.msg_controllen = cspace as libc::socklen_t;
+        msg.msg_controllen = cspace as _;
         // SAFETY: CMSG_FIRSTHDR reads msg_control/msg_controllen set above.
         let cmsg = unsafe { libc::CMSG_FIRSTHDR(&msg) };
         if cmsg.is_null() {
@@ -791,7 +791,7 @@ fn send_once(
             (*cmsg).cmsg_type = libc::SCM_RIGHTS;
             (*cmsg).cmsg_len = libc::CMSG_LEN(
                 std::mem::size_of_val(fds.unwrap()) as libc::c_uint,
-            ) as libc::socklen_t;
+            ) as _;
             let data = libc::CMSG_DATA(cmsg) as *mut c_int;
             std::ptr::copy_nonoverlapping(fds.unwrap().as_ptr(), data, fds.unwrap().len());
             msg.msg_controllen = (*cmsg).cmsg_len;
@@ -848,7 +848,7 @@ fn recv_into(fd: c_int, buf: &mut [u8], fds_out: &mut Vec<c_int>) -> io::Result<
         msg.msg_iov = &mut iov;
         msg.msg_iovlen = 1;
         msg.msg_control = cbuf.as_mut_ptr() as *mut std::ffi::c_void;
-        msg.msg_controllen = cspace as libc::socklen_t;
+        msg.msg_controllen = cspace as _;
 
         // SAFETY: msg is populated; iov/cbuf are live through the call.
         let n = unsafe { libc::recvmsg(fd, &mut msg, 0) };

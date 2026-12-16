@@ -1,22 +1,19 @@
 # PseudoBSD
 
-PseudoBSD is a small base system for a jailbroken PlayStation 5, written mostly in Rust. You log in
+PseudoBSD is a small base system for a [liberated](https://youtu.be/lOIBaInUXIc) PlayStation 5, written mostly in Rust. You log in
 over ssh and get a shell and a POSIX-like userland.
 
 - **psshd**: an SSH server (built on [russh](https://crates.io/crates/russh)) with SFTP (`sftp` and `scp`
-  moved files up to 134217735 B both ways with equal sha256s on the console; `docs/sftp.md`,
-  `docs/records/sftp-25.md`) and a set of rescue builtins it falls back to when no shell file is installed:
-  `ls cat cp rm mkdir ps kill reboot echo` were run on the console in psshd itself
-  (`docs/records/rescue-and-exec-live-37-38.md`); `rmdir mv uptime df` are built in
-  (`src/platform/builtins/mod.rs`) and were run on the console only in the separate maintenance-shell
-  build, not in psshd's no-shell fallback (`docs/records/maint-shell-161.md`, Stage A).
+  moved files up to 134217735 B both ways with equal sha256s on the console) and a set of rescue builtins it falls back to when no shell file is installed:
+  `ls cat cp rm mkdir ps kill reboot echo` were run on the console in psshd itself; `rmdir mv uptime df`
+  are built in (`src/platform/builtins/mod.rs`) and were run on the console only in a separate
+  maintenance-shell build, not in psshd's no-shell fallback.
 - **init**: a supervisor that starts psshd and restarts it.
-- **A spawn library**: a clean-room program loader and `Command`/`spawn` API for the console
-  (`docs/spawn-mechanism.md`).
+- **A spawn library**: a clean-room program loader and `Command`/`spawn` API for the console.
 - **sh**: [brush](https://github.com/reubeno/brush) built as the shell (`contrib/sh`).
 - **Userland**: [uutils](https://github.com/uutils/coreutils) coreutils as one multicall program
   (`contrib/coreutils`), plus `wget`, the network commands `ifconfig`, `nc`, `ping`, `scp` and `sntp`,
-  and diffutils. `docs/commands.md` lists every command in this tree.
+  and diffutils.
 
 Editors, the package tool and other ports live in their own repositories and build against this one
 through `tools/package-kit/`.
@@ -25,14 +22,10 @@ PseudoBSD started from [zsshd](https://github.com/jinxcase000/zsshd) as its init
 own base system. The server is written new; a few commands are still built from zsshd's C sources
 (`contrib/net/zsshd/`, `contrib/zsshd-cmds/`).
 
-Note on references: paths such as `docs/records/...` and numbers such as `#169` name files and
-backlog items of the private development repository this tree is exported from. They are provenance for
-each claim, and not all of them exist in this repository.
-
 ## What you need
 
-- A PS5 that you can already run payloads on (a jailbroken console with a payload loader). This
-  project does not jailbreak the console and does not ship an exploit.
+- A PS5 that you can already run payloads on (a liberated console with a payload loader). This
+  project does not liberate the console.
 - To build from source: the PS5 payload SDK v0.45 (`PS5_PAYLOAD_SDK` in the `Makefile`; the zip's sha256
   is `PS5_SDK_SHA256` in `.gitea/workflows/release.yml`).
 - A Mac or Linux machine with `ssh` to log in from.
@@ -41,22 +34,20 @@ each claim, and not all of them exist in this repository.
 
 | Console | Firmware | Status |
 |---|---|---|
-| PS5 | 13.60 | The only PS5 firmware psshd has been run on. Read from the console: `fw=0x13600007` (`docs/records/dynlib-probe-124-7.md`, "Raw evidence", line 59), and psshd's own start line `psshd: firmware 0x13600007 (13.60)` (2026-12-15, `docs/records/firmware-check-258.md` "Live check"). |
+| PS5 | 13.60 | The only PS5 firmware psshd has been run on. Read from the console: `fw=0x13600007`, and psshd's own start line `psshd: firmware 0x13600007 (13.60)` (2026-12-15). |
 | PS5 | any other | Not checked. Do not assume it works. The spawn loader uses a fixed breakpoint offset of 58 (`src/platform/procspawn/constants.rs`); whether that or anything else differs on other PS5 firmware is untested. |
-| PS4 | any | Not supported. The PS4 is a separate console and firmware line; process spawn is broken there (`docs/planning/ps4-work.md`). |
 
 psshd reads the firmware at start and writes it to klog, with a warning on any release other than
 PS5 13.60; it keeps running either way (`src/platform/firmware.rs`). On a PS5 13.60 start (2026-12-15)
-klog read `psshd: firmware 0x13600007 (13.60)` and no warning line (`docs/records/firmware-check-258.md`
-"Live check"). The warning itself is host-tested only: no other firmware has been run.
+klog read `psshd: firmware 0x13600007 (13.60)` and no warning line. The warning itself is host-tested only: no other firmware has been run.
 
 ## Install, first login and autostart
 
 **What has run on a console (2026-12-15, PS5 13.60):** steps 1-5 with the default build of this
 public tree (prefix `/data/pseudobsd`, port 22) into an empty `/data/pseudobsd`: unpack, psshd on
 port 22, first login with the generated password, and the package install of step 5; a second send
-then found step 7's lock (`docs/records/rc-run-step6.md`). Earlier, steps 1-4 and the end of the
-notification after the first login ran with a test build (`docs/records/installer-257.md` "257.14").
+then found step 7's lock. Earlier, steps 1-4 and the end of the notification after the first login
+ran with a test build.
 **Not yet run on a console:** step 6 (your loader's job) and step 7's upgrade itself. In the
 default-build run the password was read from the console's file system, not off the screen, and the
 notification was not seen on screen. Where a detail is not checked on the console, the step says so.
@@ -89,8 +80,8 @@ supervises `/data/pseudobsd/bin/psshd`, which does not exist on a fresh console
    groups of five characters) and `<console IP>:22`; if it cannot find the IP the last line reads
    `port 22 (console IP not found)`. The notification repeats every 6 seconds for 5 minutes, then every
    60 seconds, until the first accepted login, and a pending marker survives a restart
-   (`docs/install.md` step 3 and "If you missed the notification"; `docs/records/installer-257.md`
-   257.3-257.6). On PS5 13.60 it showed as a toast titled `Debug:` with those four lines (257.14).
+   (`docs/install.md` step 3 and "If you missed the notification"). On PS5 13.60 it showed as a toast
+   titled `Debug:` with those four lines.
    How long one toast stays visible is not measured. If you lose the password before a first login
    there is no recovery step.
 4. **Log in:** `ssh -p 22 psbsd@<console IP>` and type the password; port 22 is what the shipped
@@ -100,8 +91,7 @@ supervises `/data/pseudobsd/bin/psshd`, which does not exist on a fresh console
    vi from the bundle on a background thread: once per bundle (a marker records success; a new bundle
    installs them again), retried by the next init start if it failed, and given up on after 300 s without delaying psshd or your login. A first login
    can find them missing for a while. On PS5 13.60 the install finished in under 30 seconds after the
-   send (`docs/records/rc-run-step6.md`; `docs/install.md` step 6;
-   `docs/records/installer-257.md` 257.10, 257.18; `init/src/main.rs`, `init/src/unpack.rs`).
+   send (`docs/install.md` step 6; `init/src/main.rs`, `init/src/unpack.rs`).
 6. **Autostart.** PseudoBSD has no boot hook of its own and `/` is read-only: add the same bundled init
    ELF to your loader's autoload list, or send it again after every boot. That is your loader's job
    (`docs/install.md` step 7).
@@ -111,39 +101,28 @@ supervises `/data/pseudobsd/bin/psshd`, which does not exist on a fresh console
    files under `etc/psshd/` (password file, `authorized_keys`, host key, `pseudobsd.conf`)
    (`docs/install.md` "Upgrading").
 
-**Maintainer install, not for users.** `tools/pseudobsd-install.sh` puts a build's files into
-`/data/pseudobsd` on the maintainer's own console from a development machine and uploads the plain
-`init.elf` to the maintainer's loader tooling. It targets the maintainer's setup (its own user and
-hosts), so it is not an install path for anyone else, and it is not described further here
-(header of `tools/pseudobsd-install.sh`, read 2026-12-15).
-
 ## Known limits
-
-Each limit below names the doc or item that states it.
 
 - **Some commands cannot start other commands.** `xargs`, `find -exec`, awk `system()` and
   `env <cmd>` fail on the console, because they start their command with a plain `execve`, which the
   console refuses for a payload ELF. awk `system()` runs nothing: `awk 'BEGIN{system("echo hi"); print "after"}'` printed only `after`,
   and the awk process exited 0 (that is all that was observed; it is not known what `system()` itself
-  returned). Run the command from `sh` instead. Item #169;
-  `docs/pseudobsd.md` D11; `docs/records/pseudobsd-applets-165.md` "165.9". That `find -exec` and
+  returned). Run the command from `sh` instead. That `find -exec` and
   `env <cmd>` fail is inferred from the same cause; only `xargs` and awk were run.
 - **Ctrl-C does not stop a builtin-only loop.** `sh` ignores SIGINT and forwards it only while an
   external command runs, so `while :; do :; done` cannot be interrupted, Ctrl-C at the prompt does not
   clear the line, `trap '...' INT` never runs, and a background job gets the forwarded SIGINT.
-  Item #221; `docs/records/sh-sigint-213.md` "(d) Left out".
 - **Third-party programs leak 16 KiB of kernel pipe space per start.** Programs outside the fork
   server's fork set (third-party ELFs, and `sort`, `env` and `tail`) are started by the loader, and
-  each start leaks one 16 KiB pipe buffer until the console is rebooted. `docs/pseudobsd.md` D6;
-  `docs/pipe-space.md`.
+  each start leaks one 16 KiB pipe buffer until the console is rebooted.
 - **No kernel PTY.** The console has none for a payload, so psshd plays the line discipline itself
-  (an emulated PTY). Full-screen programs work to the extent that emulation does. `docs/terminal.md`.
-- **No port forwarding.** `ssh -L`, `-D` and `-R` are refused. Item #200.
+  (an emulated PTY). Full-screen programs work to the extent that emulation does.
+- **No port forwarding.** `ssh -L`, `-D` and `-R` are refused.
 - **No session reattach.** When the ssh connection drops, the shell and what it was running are
-  killed; there is no detach and no reattach. Item #199.
+  killed; there is no detach and no reattach.
 - **A latent crash in the forked `sh` is held off, not fixed.** A stale pointer in the forked shell
   (brush and tokio) is hidden by an allocator quarantine; the root cause is not found, so a change to
-  allocation order could bring it back. Item #84; `contrib/sh/src/fork_quarantine.rs`.
+  allocation order could bring it back (`contrib/sh/src/fork_quarantine.rs`).
 
 ## License
 
@@ -181,4 +160,4 @@ The corresponding source of a build of this tree is:
    (`PS5_RUST_REV`; `make` clones it into `vendor/ps5-rust`), together with the PS5 payload SDK
    v0.45 named above.
 
-The Makefile and `docs/rust.md` "Deterministic builds" describe how to rebuild the same ELFs.
+The Makefile describes how to rebuild the same ELFs.

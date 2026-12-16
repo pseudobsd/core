@@ -22,7 +22,9 @@
 //!   that equals `{154 as u32, 0xffffffff}` = `0xffffffff_0000009a`.
 //!
 //! Output goes to a file named at `FORKED_CHILD_LAYOUT_OUT` (default
-//! `/tmp/forked-child-layout.txt`). The test's job is to surface
+//! `forked-child-layout-<uid>.txt` in the temp dir: a fixed /tmp name made
+//! by one user is unwritable for the next, e.g. the CI runner's role account
+//! on a dev Mac, 2026-12-15). The test's job is to surface
 //! evidence; it only asserts the dump ran.
 
 // `sie` is not in the host rustc's check-cfg; the cfg is intentionally false here
@@ -96,8 +98,14 @@ fn item_079_17_layout_of_forked_child_and_child() {
     // padding) is visible as 0xCD rather than stack garbage or zero.
     const BG: u8 = 0xcd;
 
-    let out_path = std::env::var("FORKED_CHILD_LAYOUT_OUT")
-        .unwrap_or_else(|_| "/tmp/forked-child-layout.txt".to_string());
+    let out_path = std::env::var("FORKED_CHILD_LAYOUT_OUT").unwrap_or_else(|_| {
+        // SAFETY: getuid takes no arguments and cannot fail.
+        let uid = unsafe { libc::getuid() };
+        std::env::temp_dir()
+            .join(format!("forked-child-layout-{uid}.txt"))
+            .to_string_lossy()
+            .into_owned()
+    });
     let mut f = File::create(&out_path).unwrap_or_else(|e| {
         panic!("open {out_path}: {e}");
     });

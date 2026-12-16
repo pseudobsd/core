@@ -13,7 +13,7 @@
 #      must be outside this checkout: cargo merges a parent dir's .cargo/config.toml into the
 #      build, docs/rust.md "Deterministic builds") and checks out the pinned commit, detached;
 #   2. runs the repo's own tools/lane-setup.sh (psshd submodule at the repo's pin, vendor/ linked
-#      from this checkout's vendor/ when it has ps5-rust at that pin);
+#      from this checkout's vendor/ when it has the vendored PS5 runtime at that pin);
 #   3. builds pkg's host tool once (`cargo build --release` in the pinned pkg; PSEUDOBSD_PKG=<path>
 #      skips that and uses the given packager), then runs `make PS5=1 all package` in each repo;
 #   4. copies each `artifact` to --out (default build/bundle) under a temp name, checks its size and
