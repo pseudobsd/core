@@ -65,9 +65,10 @@ make fetch-bundle bundle
 with the same SDK settings as `make`. `fetch-bundle` fetches the package tool and the nano and vi
 clones at the commits `contrib/bundle.lock` pins (from `https://github.com/pseudobsd/`;
 `BUNDLE_GIT_BASE=<url prefix ending in />` fetches them from a mirror instead), builds them and checks
-each result's sha256 against the lock. The pinned hashes are for an arm64 build host. Those GitHub
-repos are not populated yet; until they are, this works only with `BUNDLE_GIT_BASE` pointing at a
-mirror.
+each result's sha256 against the lock. The pinned hashes are for an arm64 build host. The four
+package repos (pkg, nano-rust, vi-rust, wget-rust) are public at `https://github.com/pseudobsd/<name>`
+and `https://gitlab.com/pseudobsd/<name>`; `BUNDLE_GIT_BASE=https://gitlab.com/pseudobsd/` fetches
+them from GitLab.
 
 The result is `build/init-bundle.elf` (about 12 MB), which carries every program compressed. Send
 that one, not the plain `build/init.elf`: the plain one carries no programs and only supervises a
